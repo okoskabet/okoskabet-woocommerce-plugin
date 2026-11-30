@@ -4938,6 +4938,12 @@ function hey_after_order_placed(int $order_id, string $old_status, string $new_s
 			return;
 		}
 
+		// A commission sale Økoskabet has as another order (409) is that
+		// order's shipment; this one has none of its own to delete.
+		if (oko_is_web_sale_order($order) && oko_booked_reference($order) === '') {
+			return;
+		}
+
 		// The reference Økoskabet knows this order by, which is not always its
 		// number: a shop with a numbering plugin books under one and WooCommerce
 		// answers the other (#52).

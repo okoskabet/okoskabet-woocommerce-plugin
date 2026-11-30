@@ -47,8 +47,11 @@ msgstr "Antal dage frem hvor leveringsdatoer vises som standard. Dato-undtagelse
 msgid "Staging API"
 msgstr "Staging API"
 
-msgid "Check this to use staging API"
-msgstr "Slå til for at bruge staging API"
+msgid "Only for testing. Turn this on only if Økoskabet has given you an API key for staging (staging.okoskabet.dk). Production refuses a staging key and staging refuses a production key — and then every Økoskabet delivery method disappears from the checkout."
+msgstr "Kun til test. Slå det kun til, hvis Økoskabet har givet dig en API-nøgle til staging (staging.okoskabet.dk). Produktion afviser en staging-nøgle, og staging afviser en almindelig nøgle — og så forsvinder alle Økoskabets leveringsmetoder fra kassen."
+
+msgid "Staging is on: orders go to Økoskabet's test system and are never delivered. Turn it off before the shop goes live."
+msgstr "Staging er slået til: ordrer går til Økoskabets testsystem og bliver aldrig leveret. Slå det fra, før butikken går i luften."
 
 msgid "Økoskabet Description (Optional)"
 msgstr "Økoskabet Beskrivelse (Ikke påkrævet)"
@@ -1907,8 +1910,8 @@ msgstr "Kommissionssalg gennem Økoskabet (%1$s). Betalt til Foodshipper, og kun
 
 #. translators: %s: the reference, e.g. web-123.
 #, php-format
-msgid "Økoskabet already has commission sale %s as another order, so this one may be a second order for the same goods. Check before you pack it. Do not cancel it unless the sale itself is to be cancelled: cancelling cancels it at Økoskabet too."
-msgstr "Økoskabet har allerede kommissionssalg %s som en anden ordre, så denne kan være en ordre nummer to på de samme varer. Tjek den, før du pakker. Annuller den kun, hvis selve salget skal annulleres: så annulleres det også hos Økoskabet."
+msgid "Økoskabet already has commission sale %s as another order, so this one may be a second order for the same goods. Check before you pack it. Cancelling this one does not touch the sale at Økoskabet."
+msgstr "Økoskabet har allerede kommissionssalg %s som en anden ordre, så denne kan være en ordre nummer to på de samme varer. Tjek den, før du pakker. Annullerer du denne, rører det ikke salget hos Økoskabet."
 
 # ----------------------------------------------------------------------
 # backend/views/settings.php — varekataloget til Økoskabet

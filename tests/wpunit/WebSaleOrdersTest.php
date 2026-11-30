@@ -22,12 +22,16 @@ class WebSaleOrdersTest extends \Codeception\TestCase\WPTestCase
 	/** What Økoskabet answers a report with. */
 	private int $report_answer = 200;
 
+	/** What Økoskabet answers the list with. */
+	private int $list_answer = 200;
+
 	public function setUp(): void
 	{
 		parent::setUp();
 		$this->a_merchant_with_an_account();
 		update_option('woocommerce_manage_stock', 'yes');
 		delete_option(OKO_WEB_SALE_LOCK_OPTION);
+		delete_option(OKO_WEB_SALE_STATE_OPTION);
 
 		add_filter('pre_http_request', array($this, 'okoskabet'), 1, 3);
 	}
@@ -46,7 +50,7 @@ class WebSaleOrdersTest extends \Codeception\TestCase\WPTestCase
 		$this->requests[] = array('method' => $method, 'url' => (string) $url, 'body' => (string) ($args['body'] ?? ''));
 
 		if ($method === 'GET' && strpos($url, '/api/v1/web_sale_orders') !== false) {
-			return $this->answer(200, array('orders' => $this->sales));
+			return $this->answer($this->list_answer, $this->list_answer === 200 ? array('orders' => $this->sales) : array());
 		}
 		if ($method === 'POST' && preg_match('#/api/v1/web_sale_orders/[^/]+/created$#', $url)) {
 			return $this->answer($this->report_answer, array());
@@ -309,6 +313,12 @@ class WebSaleOrdersTest extends \Codeception\TestCase\WPTestCase
 		// Held, not cancelled: a cancellation would release the customer's money.
 		$this->assertSame(array(), $this->requests_to('DELETE', '/api/v1/shipments/'));
 
+		// And the shipment is the other order's: this one does not keep its
+		// reference, so cancelling the duplicate leaves the real sale alone.
+		$this->assertSame('', oko_booked_reference($order));
+		$order->update_status('cancelled');
+		$this->assertSame(array(), $this->requests_to('DELETE', '/api/v1/shipments/'));
+
 		$held = array_filter(
 			wp_list_pluck(wc_get_order_notes(array('order_id' => $order->get_id())), 'content'),
 			static fn(string $note): bool => strpos($note, 'another order') !== false || strpos($note, 'anden ordre') !== false
@@ -321,13 +331,112 @@ class WebSaleOrdersTest extends \Codeception\TestCase\WPTestCase
 	{
 		$bad = $this->a_sale('web-1');
 		$bad['lines'] = array();
-		$this->sales = array($bad, $this->a_sale('web-2/../x'), $this->a_sale('web-2'));
+		// A bare number is what the shop's own orders are booked under.
+		$this->sales = array($bad, $this->a_sale('web-2/../x'), $this->a_sale('123'), $this->a_sale('web-2'));
 
 		oko_fetch_web_sale_orders();
 
 		$this->assertNull(oko_web_sale_order('web-1'));
+		$this->assertNull(oko_web_sale_order('123'));
 		$this->assertInstanceOf(\WC_Order::class, oko_web_sale_order('web-2'));
 		$this->assertCount(1, $this->requests_to('POST', '/created'));
+	}
+
+	/**
+	 * Another plugin that fails on the new order — an accounting plugin that
+	 * falls over in `woocommerce_new_order` — stops the run after WooCommerce's
+	 * first save. WooCommerce catches an `Exception` there itself, but not an
+	 * `Error`, such as a plugin's TypeError. The order is there by then, under its reference, and the
+	 * next run builds that one rather than making another.
+	 */
+	public function test_a_plugin_failing_on_the_new_order_does_not_make_another(): void
+	{
+		$product     = $this->a_product_in_stock(10);
+		$this->sales = array($this->a_sale('web-123', array(
+			array('product_external_id' => (string) $product->get_id(), 'title' => 'Rugbrød', 'quantity' => 2, 'unit_price' => '125.00'),
+		)));
+		$seen  = array();
+		$throw = static function (int $order_id) use (&$seen): void {
+			$seen[] = (string) wc_get_order($order_id)->get_meta(OKO_WEB_SALE_REFERENCE_META, true);
+			throw new \Error('An accounting plugin fell over');
+		};
+		add_action('woocommerce_new_order', $throw);
+
+		oko_fetch_web_sale_orders();
+		remove_action('woocommerce_new_order', $throw);
+		oko_fetch_web_sale_orders();
+		oko_fetch_web_sale_orders();
+
+		// The other plugin saw the order with its reference on it.
+		$this->assertSame(array('web-123'), $seen);
+
+		$made = wc_get_orders(array('created_via' => OKO_WEB_SALE_PAYMENT_METHOD, 'limit' => -1, 'return' => 'ids'));
+		$this->assertCount(1, $made);
+		$order = oko_web_sale_order('web-123');
+		$this->assertSame($made[0], $order->get_id());
+		$this->assertSame('processing', $order->get_status());
+		$this->assertCount(1, $order->get_items());
+		$this->assertCount(1, $order->get_items('shipping'));
+		$this->assertSame('250.00', number_format((float) $order->get_total(), 2, '.', ''));
+		$this->assertSame(8, wc_get_product($product->get_id())->get_stock_quantity());
+		// Reported by the two runs after the one that stopped; Økoskabet here
+		// lists the sale every time, and each report names the same order.
+		$reports = $this->requests_to('POST', '/api/v1/web_sale_orders/web-123/created');
+		$this->assertCount(2, $reports);
+		$this->assertSame(array((string) $order->get_id()), array_unique(array_map(
+			static fn(array $report): string => (string) (json_decode($report['body'], true)['order_id'] ?? ''),
+			$reports
+		)));
+	}
+
+	/**
+	 * A site that is not production — a copy of the shop — takes sales only
+	 * for an account on Økoskabet's staging, never for the live one.
+	 */
+	public function test_a_copy_of_the_shop_leaves_the_live_sales_alone(): void
+	{
+		\okoskabet_woocommerce_plugin\Integrations\Merchants::save_config(array(
+			'default_merchant_id' => 'default',
+			'merchants'           => array(
+				'default' => array('id' => 'default', 'label' => 'D', 'api_key' => 'test-key', 'staging' => true),
+				'live'    => array('id' => 'live', 'label' => 'L', 'api_key' => 'live-key', 'staging' => false),
+			),
+		));
+		\okoskabet_woocommerce_plugin\Integrations\Merchants::purge_config_cache();
+
+		$this->assertSame(array('default'), array_column(oko_web_sale_merchants('staging'), 'id'));
+		$this->assertSame(array('default', 'live'), array_column(oko_web_sale_merchants('production'), 'id'));
+	}
+
+	/** A refused key is logged when it starts and when it ends, not every run. */
+	public function test_a_failing_fetch_is_logged_when_it_changes(): void
+	{
+		$log      = (string) tempnam(sys_get_temp_dir(), 'oko');
+		$previous = ini_set('error_log', $log);
+		try {
+			$this->list_answer = 401;
+			oko_fetch_web_sale_orders();
+			oko_fetch_web_sale_orders();
+			$this->list_answer = 503;
+			oko_fetch_web_sale_orders();
+			oko_fetch_web_sale_orders();
+			$this->list_answer = 200;
+			oko_fetch_web_sale_orders();
+			oko_fetch_web_sale_orders();
+		} finally {
+			ini_set('error_log', (string) $previous);
+		}
+
+		$lines = array_values(array_filter(
+			explode("\n", (string) file_get_contents($log)),
+			static fn(string $line): bool => strpos($line, 'Fetching commission sales') !== false
+		));
+		unlink($log);
+
+		$this->assertCount(3, $lines, implode("\n", $lines));
+		$this->assertStringContainsString('answered 401', $lines[0]);
+		$this->assertStringContainsString('answered 503', $lines[1]);
+		$this->assertStringContainsString('works again', $lines[2]);
 	}
 
 	/** A quantity that is not whole units is not guessed at: the sale waits. */
