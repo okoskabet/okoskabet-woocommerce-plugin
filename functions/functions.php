@@ -2667,6 +2667,12 @@ function oko_write_shipment_contents(\WC_Order $parent, array $additions, array 
 
 	$body = array('line_items' => oko_lines_for($parent, $additions, $merchant));
 
+	// The weight moves with the goods, so it goes with them where it differs
+	// from what was sent; see OKO_RIDE_ALONG_KEYS.
+	$sent       = $parent->get_meta(OKO_SENT_META, true);
+	$ride_along = array('order_weight_g' => oko_weight_for($parent, $additions));
+	$body      += oko_ride_along_changes(is_array($sent) ? $sent : array(), $ride_along);
+
 	$shipment = oko_shipment_at_okoskabet($reference, $merchant);
 	if ($shipment !== null) {
 		$notes         = (string) ($shipment['notes'] ?? '');
@@ -2693,9 +2699,8 @@ function oko_write_shipment_contents(\WC_Order $parent, array $additions, array 
 	// record gets one at that save, its additions' goods included — see
 	// oko_sent_by_1_5_2(). Meta only, and kept even when the caller has no
 	// reason to save after all.
-	$sent = $parent->get_meta(OKO_SENT_META, true);
 	if ($code === 200 && is_array($sent)) {
-		$sent['line_items'] = $body['line_items'];
+		$sent = array_merge($sent, array('line_items' => $body['line_items']), $ride_along);
 		oko_remember_what_was_sent($parent, $sent);
 		$parent->save_meta_data();
 	}
@@ -3910,21 +3915,7 @@ function oko_order_line_items(\WC_Order $order, ?array $merchant = null): array
 	$with_vat    = wc_prices_include_tax();
 
 	foreach ($order->get_items('line_item') as $item) {
-		// Minus whatever has been refunded. WooCommerce only lets a line be
-		// edited while an order is pending or on hold, so on an order that has
-		// been sent, refunding a line IS how the shop takes it off. Reading the
-		// ordered quantity alone leaves the packing room packing three when the
-		// customer is only getting two. `get_qty_refunded_for_item` answers in
-		// negatives, hence the addition.
-		//
-		// Products only. A fee has no quantity in WooCommerce: every fee item
-		// answers 1, the fee's refund lines included, so the same sum would add
-		// one for each refund of the packaging fee instead of taking it off.
-		// Refunding a fee is money back, not goods off the order.
-		$quantity = (int) $item->get_quantity();
-		if ($item->get_type() === 'line_item') {
-			$quantity += (int) $order->get_qty_refunded_for_item( $item->get_id(), 'line_item' );
-		}
+		$quantity = oko_quantity_left($order, $item);
 
 		// A line for nothing is not something a shop sends, and a refund line
 		// is not something a packer can put in a box.
@@ -4508,21 +4499,6 @@ function oko_is_addon_shipping_method(string $method_id, int $instance_id): bool
 }
 
 /**
- * An order's goods, with the goods of every addition riding along with it.
- *
- * The same list `oko_write_shipment_contents()` sends, built here for the
- * paths that send the order on its own: the first POST, and every resend
- * after an edit in the shop.
- *
- * @param \WC_Order $order
- * @return array<int,array<string,mixed>>
- */
-function oko_lines_with_additions(\WC_Order $order, ?array $merchant = null): array
-{
-	return oko_lines_for($order, oko_additions_to($order, null), $merchant);
-}
-
-/**
  * An order's goods followed by the goods of the additions given.
  *
  * The one place the list is put together, because it is sent from two: the
@@ -4548,6 +4524,122 @@ function oko_lines_for(\WC_Order $parent, array $additions, ?array $merchant = n
 	}
 
 	return $lines;
+}
+
+/**
+ * How many of a line the customer is still getting.
+ *
+ * Minus whatever has been refunded. WooCommerce only lets a line be edited
+ * while an order is pending or on hold, so on an order that has been sent,
+ * refunding a line IS how the shop takes it off. Reading the ordered quantity
+ * alone leaves the packing room packing three when the customer is only
+ * getting two. `get_qty_refunded_for_item` answers in negatives, hence the
+ * addition.
+ *
+ * Products only. A fee has no quantity in WooCommerce: every fee item answers
+ * 1, the fee's refund lines included, so the same sum would add one for each
+ * refund of the packaging fee instead of taking it off. Refunding a fee is
+ * money back, not goods off the order.
+ *
+ * Asked for the goods and for their weight alike, so the two count the same.
+ *
+ * @param \WC_Order          $order
+ * @param \WC_Order_Item     $item
+ */
+function oko_quantity_left(\WC_Order $order, $item): int
+{
+	$quantity = (int) $item->get_quantity();
+	if ($item->get_type() === 'line_item') {
+		$quantity += (int) $order->get_qty_refunded_for_item($item->get_id(), 'line_item');
+	}
+
+	return $quantity;
+}
+
+/**
+ * What an order's own goods weigh, in grams, as the catalogue gives it.
+ *
+ * Each product's weight times what is left of its line, converted from the
+ * shop's weight unit by WooCommerce itself. A product with no weight counts
+ * as nothing: the shop has not said, and a guess here would reach the carrier
+ * as a fact.
+ *
+ * @param \WC_Order $order
+ */
+function oko_goods_weight_g(\WC_Order $order): float
+{
+	$grams = 0.0;
+
+	foreach ($order->get_items('line_item') as $item) {
+		if (! $item instanceof \WC_Order_Item_Product) {
+			continue;
+		}
+
+		$quantity = oko_quantity_left($order, $item);
+		$product  = $item->get_product();
+		if ($quantity < 1 || ! $product instanceof \WC_Product) {
+			continue;
+		}
+
+		// A variation without a weight of its own answers its parent's.
+		$weight = $product->get_weight();
+		if (! is_numeric($weight)) {
+			continue;
+		}
+
+		$grams += (float) wc_get_weight((float) $weight, 'g') * $quantity;
+	}
+
+	return $grams;
+}
+
+/**
+ * What the delivery weighs in grams — the order and every addition riding
+ * along with it — or null when nothing positive can be said.
+ *
+ * Counted over the same orders as oko_lines_for() lists the goods of, because
+ * it travels beside that list: Økoskabet hands it to the carrier, who plans
+ * the collection by it. A shop that weighs its orders itself answers the
+ * filter instead, and its answer is what goes.
+ *
+ * Null leaves the key out of a new order. On an order Økoskabet has, it goes
+ * as a change does; see OKO_RIDE_ALONG_KEYS.
+ *
+ * @param \WC_Order            $parent
+ * @param array<int,\WC_Order> $additions Oldest first.
+ */
+function oko_weight_for(\WC_Order $parent, array $additions): ?int
+{
+	$grams = oko_goods_weight_g($parent);
+	foreach ($additions as $addition) {
+		if ($addition instanceof \WC_Order) {
+			$grams += oko_goods_weight_g($addition);
+		}
+	}
+
+	/**
+	 * The weight of the whole delivery in grams, as Økoskabet passes it on to
+	 * the carrier.
+	 *
+	 * The plugin's own figure is the products' weights times their
+	 * quantities, the additions included. A shop that knows better — one that
+	 * weighs the order when it packs, or adds its own packaging — returns its
+	 * own figure in grams. Anything that is not a positive number sends no
+	 * weight at all.
+	 *
+	 * @param int                  $grams     The plugin's figure, 0 when no product has a weight.
+	 * @param \WC_Order            $parent    The order the delivery is booked under.
+	 * @param array<int,\WC_Order> $additions The additions riding along with it.
+	 */
+	$grams = apply_filters('oko_order_weight_g', (int) round($grams), $parent, $additions);
+
+	if (! is_numeric($grams)) {
+		return null;
+	}
+
+	$grams = (int) round((float) $grams);
+
+	return $grams > 0 ? $grams : null;
 }
 
 /**
@@ -4713,6 +4805,9 @@ function oko_shipment_payload(\WC_Order $order, array $merchant): ?array
 	$order_pickup_location_id = (string) $order_pickup_location_id;
 
 
+	// The additions riding along, read once for the goods and their weight.
+	$additions = oko_additions_to($order, null);
+
 	// One shipment, three shapes. Everything every shipment carries is
 	// built once; each type then adds only what makes it that type —
 	// so a new key (like order_number) is added in one place, not three.
@@ -4745,7 +4840,7 @@ function oko_shipment_payload(\WC_Order $order, array $merchant): ?array
 		// below warns about, reached by another road. Avokadokontoret renamed
 		// a product on 17 October 2026 and the rename resent three orders;
 		// an addition on any of them would have lost its goods with no note.
-		'line_items'         => oko_lines_with_additions($order, $merchant),
+		'line_items'         => oko_lines_for($order, $additions, $merchant),
 		// Where to ask us what those product ids are. The finished address
 		// rather than a base, because the route is keyed on the merchant
 		// id this plugin issues — handing over a base would leave
@@ -4760,6 +4855,13 @@ function oko_shipment_payload(\WC_Order $order, array $merchant): ?array
 	// is given one by hand.
 	if ($without_date) {
 		unset($data['delivery_date']);
+	}
+
+	// What the carrier collects, for every shape alike. Left out when there
+	// is nothing to say; see oko_weight_for().
+	$weight = oko_weight_for($order, $additions);
+	if ($weight !== null) {
+		$data['order_weight_g'] = $weight;
 	}
 
 	if ($is_store_pickup) {
@@ -5432,8 +5534,9 @@ function oko_take_delivery_from_okoskabet(string $reference, array $merchant): a
 	if ($before !== null) {
 		$held = $order->get_meta(OKO_SENT_META, true);
 		if (! is_array($held)) {
+			// Without what rides along, which this order was never sent.
 			$held = (string) $order->get_meta(OKO_SENT_FINGERPRINT_META, true) === ''
-				? oko_comparable_payload($before)
+				? oko_without_ride_along(oko_comparable_payload($before))
 				: oko_sent_according_to_the_fingerprint($order, $before, $merchant);
 		}
 	}
@@ -5788,10 +5891,37 @@ function oko_comparable_payload(array $payload): array
  */
 const OKO_CATALOGUE_LINE_KEYS = array('tags', 'properties', 'image');
 
+/**
+ * What goes with a change and never makes one on its own.
+ *
+ * The order's weight is read off the catalogue, as the goods' tags and
+ * pictures are (OKO_CATALOGUE_LINE_KEYS), or answered by the shop's own
+ * filter. A product reweighed in the catalogue would otherwise send every
+ * open order with it on its next save, a status change included, and an order
+ * Økoskabet has locked would get a note about an edit nobody made. So the
+ * weight goes whenever anything else about the order does, as it now stands
+ * — `null` when it no longer has one — and not by itself.
+ *
+ * Left out of a fingerprint for the same reason, and because no version that
+ * kept only a fingerprint ever sent it.
+ */
+const OKO_RIDE_ALONG_KEYS = array('order_weight_g');
+
+/**
+ * A payload without what only rides along; see OKO_RIDE_ALONG_KEYS.
+ *
+ * @param array<string,mixed> $payload
+ * @return array<string,mixed>
+ */
+function oko_without_ride_along(array $payload): array
+{
+	return array_diff_key($payload, array_flip(OKO_RIDE_ALONG_KEYS));
+}
+
 /** A fingerprint of a payload, for telling two of them apart. */
 function oko_shipment_fingerprint(array $payload): string
 {
-	return md5((string) wp_json_encode(oko_comparable_payload($payload)));
+	return md5((string) wp_json_encode(oko_without_ride_along(oko_comparable_payload($payload))));
 }
 
 /**
@@ -5836,7 +5966,7 @@ function oko_fingerprint_as_1_5_2(\WC_Order $order, array $payload, ?array $merc
 
 	unset($payload['locale'], $payload['webshop_products_url']);
 
-	return md5((string) wp_json_encode($payload));
+	return md5((string) wp_json_encode(oko_without_ride_along($payload)));
 }
 
 /**
@@ -5935,6 +6065,10 @@ function oko_sent_according_to_the_fingerprint(\WC_Order $order, array $payload,
 		return null;
 	}
 
+	// No version that kept only a fingerprint sent what rides along, so it is
+	// not written down as sent: it goes with the order's next real change.
+	$comparable = oko_without_ride_along($comparable);
+
 	if (oko_shipment_fingerprint($comparable) === $fingerprint) {
 		return $comparable;
 	}
@@ -6019,6 +6153,11 @@ function oko_payload_changes(array $sent, array $payload): array
 	$changes = array();
 
 	foreach ($payload as $key => $value) {
+		// Not a change on its own; it goes with one, below.
+		if (in_array($key, OKO_RIDE_ALONG_KEYS, true)) {
+			continue;
+		}
+
 		if (! array_key_exists($key, $sent)) {
 			$changes[$key] = $value;
 			continue;
@@ -6043,6 +6182,35 @@ function oko_payload_changes(array $sent, array $payload): array
 	// off — is left alone, because an absent key reads as "unchanged" at the
 	// other end. That is not new: the whole payload left it out too, and the
 	// date stayed. Changing it belongs in Økoskabet's own backoffice.
+
+	// What rides along goes with any change, where it differs from what was
+	// last sent: a record from before it was sent at all holds none, and one
+	// the order no longer has goes as `null`, which clears it at the other end.
+	if ($changes !== array()) {
+		$changes += oko_ride_along_changes($sent, $payload);
+	}
+
+	return $changes;
+}
+
+/**
+ * What rides along and differs from what was last sent, `null` for one the
+ * order no longer has; see OKO_RIDE_ALONG_KEYS. Only ever sent beside a
+ * change.
+ *
+ * @param array<string,mixed> $sent
+ * @param array<string,mixed> $payload
+ * @return array<string,mixed>
+ */
+function oko_ride_along_changes(array $sent, array $payload): array
+{
+	$changes = array();
+	foreach (OKO_RIDE_ALONG_KEYS as $key) {
+		$now = $payload[$key] ?? null;
+		if (($sent[$key] ?? null) !== $now) {
+			$changes[$key] = $now;
+		}
+	}
 
 	return $changes;
 }
