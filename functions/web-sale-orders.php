@@ -39,6 +39,12 @@ const OKO_WEB_SALE_REFERENCE_META = '_okoskabet_web_sale_reference';
 /** Set when Økoskabet has the reference reported as another order (409). */
 const OKO_WEB_SALE_CONFLICT_META = '_okoskabet_web_sale_conflict';
 
+/** Set in the save that finishes building the order from the sale. */
+const OKO_WEB_SALE_BUILT_META = '_okoskabet_web_sale_built';
+
+/** How each account's last fetch went, so a failure is logged when it starts and when it ends. */
+const OKO_WEB_SALE_STATE_OPTION = '_oko_web_sale_fetch_state';
+
 /** Held while a fetch runs, so two runs cannot each make the same order. */
 const OKO_WEB_SALE_LOCK_OPTION = '_oko_web_sale_lock';
 
@@ -93,10 +99,17 @@ function oko_schedule_web_sale_orders(): void
  * Two accounts on one key are one account at Økoskabet, and would list the
  * same orders twice.
  *
+ * A site that is not production takes sales only for an account on
+ * Økoskabet's staging. A copy of the shop on the live key would otherwise
+ * take the live sales in first, and the shop itself would never see them.
+ *
+ * @param string|null $environment `wp_get_environment_type()` unless given.
  * @return array<int,array<string,mixed>>
  */
-function oko_web_sale_merchants(): array
+function oko_web_sale_merchants(?string $environment = null): array
 {
+	$production = ($environment ?? wp_get_environment_type()) === 'production';
+
 	$merchants = class_exists('\\okoskabet_woocommerce_plugin\\Integrations\\Merchants')
 		&& \okoskabet_woocommerce_plugin\Integrations\Merchants::has_any()
 		? \okoskabet_woocommerce_plugin\Integrations\Merchants::get_all()
@@ -105,7 +118,7 @@ function oko_web_sale_merchants(): array
 	$with_key = array();
 	foreach ($merchants as $merchant) {
 		$key = (string) ($merchant['api_key'] ?? '');
-		if ($key !== '') {
+		if ($key !== '' && ($production || ! empty($merchant['staging']))) {
 			$with_key[o_merchant_api_url($merchant) . ' ' . $key] ??= $merchant;
 		}
 	}
@@ -152,19 +165,20 @@ function oko_fetch_web_sale_orders_for(array $merchant): void
 	$response    = oko_api_request($merchant, 'GET', '/api/v1/web_sale_orders');
 
 	if (is_wp_error($response)) {
-		error_log('okoskabet_woocommerce_plugin: Could not fetch commission sales for merchant=' . $merchant_id . ': ' . $response->get_error_message());
+		oko_web_sale_fetch_went($merchant_id, 'unreachable', 'could not reach Økoskabet: ' . $response->get_error_message());
 		return;
 	}
 
 	$code = (int) wp_remote_retrieve_response_code($response);
-	if ($code !== 200) {
-		// 404 is an Økoskabet that does not have the endpoint yet. Said every
-		// five minutes in every shop's log, it would bury everything else.
-		if ($code !== 404) {
-			error_log('okoskabet_woocommerce_plugin: Fetching commission sales for merchant=' . $merchant_id . ' answered ' . $code);
-		}
+	if ($code === 404) {
+		// An Økoskabet that does not have the endpoint yet.
 		return;
 	}
+	if ($code !== 200) {
+		oko_web_sale_fetch_went($merchant_id, $code >= 500 ? '5xx' : (string) $code, 'answered ' . $code);
+		return;
+	}
+	oko_web_sale_fetch_went($merchant_id, 'ok', 'works again');
 
 	$body   = json_decode((string) wp_remote_retrieve_body($response), true);
 	$orders = is_array($body) && is_array($body['orders'] ?? null) ? $body['orders'] : array();
@@ -182,6 +196,26 @@ function oko_fetch_web_sale_orders_for(array $merchant): void
 }
 
 /**
+ * Log a fetch only when it starts or stops failing.
+ *
+ * A refused key or an Økoskabet that is down is the same news every five
+ * minutes; said each time, it is 288 lines a day per account. The account id,
+ * the code and the transport's message only: nothing of a customer.
+ */
+function oko_web_sale_fetch_went(string $merchant_id, string $state, string $what): void
+{
+	$states = get_option(OKO_WEB_SALE_STATE_OPTION, array());
+	$states = is_array($states) ? $states : array();
+	if ((string) ($states[$merchant_id] ?? 'ok') === $state) {
+		return;
+	}
+
+	$states[$merchant_id] = $state;
+	update_option(OKO_WEB_SALE_STATE_OPTION, $states, false);
+	error_log('okoskabet_woocommerce_plugin: Fetching commission sales for merchant=' . $merchant_id . ' ' . $what . ($state === 'ok' ? '' : ' (said again when it changes)'));
+}
+
+/**
  * Make one commission sale an order, if it is not one already, and report it.
  *
  * Found first, by its reference: a run that died between making the order and
@@ -195,14 +229,21 @@ function oko_take_in_web_sale(array $merchant, array $sale): void
 {
 	$reference = (string) ($sale['reference'] ?? '');
 
-	// Økoskabet's own id for the shop's part, whatever it starts with: the
-	// list holds only this shop's commission sales. Checked for shape only,
-	// as it goes into a URL and is the shipment a cancellation deletes.
-	if (! preg_match('/^[A-Za-z0-9_-]+$/', $reference)) {
+	// Økoskabet's own id for the shop's part, whatever kind it is (`web-`,
+	// `app-`): the list holds only this shop's commission sales. It goes into
+	// a URL and is the shipment a cancellation deletes, so it must have a
+	// kind in front. A bare number is what the shop's own orders are booked
+	// under, and cancelling would delete one of those.
+	if (! preg_match('/^[A-Za-z]+-[A-Za-z0-9_-]+$/', $reference)) {
 		throw new \UnexpectedValueException('Not a commission sale reference');
 	}
 
-	$order = oko_web_sale_order($reference) ?? oko_create_web_sale_order($merchant, $sale);
+	// An order the first save made, but whose building stopped there, is
+	// built again from the sale, which is listed until it is reported.
+	$order = oko_web_sale_order($reference);
+	if ($order === null || (string) $order->get_meta(OKO_WEB_SALE_BUILT_META, true) === '') {
+		$order = oko_build_web_sale_order($merchant, $sale, $order);
+	}
 	oko_finish_web_sale_order($order, $reference);
 
 	oko_report_web_sale_order($merchant, $order, $reference);
@@ -234,15 +275,22 @@ function oko_is_web_sale_order($order): bool
 }
 
 /**
- * Build the order, unpaid, in one save.
+ * Build the order, unpaid.
  *
- * Marked booked in the same save, before it is ever paid: payment is the
- * status change the plugin books on, and this shipment is Økoskabet's already.
+ * WooCommerce saves the order more than once on the way (working out its
+ * taxes and totals saves it), and the first save creates it and tells every
+ * other plugin of a new order. So everything that says what it is goes on
+ * before that: the reference it is found by, and the mark that it is booked,
+ * before it is ever paid — payment is the status change the plugin books on,
+ * and this shipment is Økoskabet's already. If anything stops the building
+ * after that first save, the next run finds the order by its reference and
+ * builds it again, instead of making another one.
  *
  * @param array<string,mixed> $merchant
  * @param array<string,mixed> $sale
+ * @param \WC_Order|null      $order    One a stopped run left half built.
  */
-function oko_create_web_sale_order(array $merchant, array $sale): \WC_Order
+function oko_build_web_sale_order(array $merchant, array $sale, ?\WC_Order $order = null): \WC_Order
 {
 	$reference = (string) $sale['reference'];
 	$lines     = is_array($sale['lines'] ?? null) ? $sale['lines'] : array();
@@ -250,7 +298,25 @@ function oko_create_web_sale_order(array $merchant, array $sale): \WC_Order
 		throw new \UnexpectedValueException('No lines');
 	}
 
-	$order = new \WC_Order();
+	$order ??= new \WC_Order();
+	foreach (array_keys($order->get_items(array('line_item', 'shipping', 'tax', 'fee'))) as $item_id) {
+		$order->remove_item($item_id);
+	}
+
+	$home          = ($sale['shipment_type'] ?? '') === 'home_delivery';
+	$delivery_date = (string) ($sale['delivery_date'] ?? '');
+	$shed_id       = $home ? '' : (string) ($sale['shed_id'] ?? '');
+	if ($delivery_date !== '') {
+		$order->update_meta_data('_billing_okoskabet_delivery_date', $delivery_date);
+	}
+	if ($shed_id !== '') {
+		$order->update_meta_data('_billing_okoskabet_shed_id', $shed_id);
+	}
+	$order->update_meta_data(OKO_DELIVERY_SUMMARY_META, $home ? __('Home delivery', O_TEXTDOMAIN) : ($shed_id !== '' ? $shed_id : __('Shed', O_TEXTDOMAIN)));
+	$order->update_meta_data(\okoskabet_woocommerce_plugin\Integrations\Merchant_Router::ORDER_META_KEY, (string) ($merchant['id'] ?? ''));
+	$order->update_meta_data(OKO_WEB_SALE_REFERENCE_META, $reference);
+	$order->update_meta_data('billing_okoskabet_done', true);
+
 	$order->set_created_via(OKO_WEB_SALE_PAYMENT_METHOD);
 	$order->set_currency((string) ($sale['currency'] ?? '') !== '' ? (string) $sale['currency'] : get_woocommerce_currency());
 
@@ -278,8 +344,6 @@ function oko_create_web_sale_order(array $merchant, array $sale): \WC_Order
 	}
 	$goods = round($goods, 2);
 
-	$home = ($sale['shipment_type'] ?? '') === 'home_delivery';
-
 	// The customer's freight stays with Foodshipper, which delivers (Marc,
 	// 4 November 2026). The line says who delivers, at nothing, and the order
 	// comes to what the shop sold. Økoskabet answers `shipping_price` "0.00"
@@ -301,20 +365,7 @@ function oko_create_web_sale_order(array $merchant, array $sale): \WC_Order
 		}
 	}
 	$order->set_total($goods);
-
-	$delivery_date = (string) ($sale['delivery_date'] ?? '');
-	$shed_id       = $home ? '' : (string) ($sale['shed_id'] ?? '');
-	if ($delivery_date !== '') {
-		$order->update_meta_data('_billing_okoskabet_delivery_date', $delivery_date);
-	}
-	if ($shed_id !== '') {
-		$order->update_meta_data('_billing_okoskabet_shed_id', $shed_id);
-	}
-	$order->update_meta_data(OKO_DELIVERY_SUMMARY_META, $home ? __('Home delivery', O_TEXTDOMAIN) : ($shed_id !== '' ? $shed_id : __('Shed', O_TEXTDOMAIN)));
-	$order->update_meta_data(\okoskabet_woocommerce_plugin\Integrations\Merchant_Router::ORDER_META_KEY, (string) ($merchant['id'] ?? ''));
-	$order->update_meta_data(OKO_WEB_SALE_REFERENCE_META, $reference);
-	$order->update_meta_data('billing_okoskabet_done', true);
-
+	$order->update_meta_data(OKO_WEB_SALE_BUILT_META, '1');
 	$order->save();
 
 	$order->add_order_note(sprintf(
@@ -339,7 +390,9 @@ function oko_finish_web_sale_order(\WC_Order $order, string $reference): void
 	// Before the status change below, which is where the plugin books: an
 	// order booked under its reference is one the booking leaves alone, and
 	// one a cancellation deletes under that reference.
-	if (oko_booked_reference($order) !== $reference) {
+	// Not for one Økoskabet has as another order (409): that reference is the
+	// other order's to cancel.
+	if (oko_booked_reference($order) !== $reference && $order->get_meta(OKO_WEB_SALE_CONFLICT_META, true) === '') {
 		oko_keep_booked_reference($order, $reference);
 		$order->save();
 	}
@@ -394,11 +447,15 @@ function oko_report_web_sale_order(array $merchant, \WC_Order $order, string $re
 		// it is listed again every run until it is sorted out at Økoskabet.
 		if ($order->get_meta(OKO_WEB_SALE_CONFLICT_META, true) === '') {
 			error_log('okoskabet_woocommerce_plugin: Commission sale ' . $reference . ' is reported to Økoskabet as another order (409); order ' . $order->get_id() . ' put on hold.');
+			// The shipment is the other order's. Kept here, cancelling the
+			// obvious duplicate would delete it, and the real sale with it.
+			$order->delete_meta_data(OKO_SHIPMENT_REFERENCE_META);
+			$order->delete_meta_data(OKO_SHIPMENT_REFERENCE_FOR_META);
 			$order->update_meta_data(OKO_WEB_SALE_CONFLICT_META, (string) time());
 			$order->save();
 			$note = sprintf(
 				/* translators: %s: the reference, e.g. web-123. */
-				__('Økoskabet already has commission sale %s as another order, so this one may be a second order for the same goods. Check before you pack it. Do not cancel it unless the sale itself is to be cancelled: cancelling cancels it at Økoskabet too.', O_TEXTDOMAIN),
+				__('Økoskabet already has commission sale %s as another order, so this one may be a second order for the same goods. Check before you pack it. Cancelling this one does not touch the sale at Økoskabet.', O_TEXTDOMAIN),
 				$reference
 			);
 			// A status that does not change writes no note, so one already on
