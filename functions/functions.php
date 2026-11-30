@@ -4582,8 +4582,15 @@ function oko_goods_weight_g(\WC_Order $order): float
 		}
 
 		// A variation without a weight of its own answers its parent's.
+		//
+		// As WooCommerce reads it: the product's setter, which loading a
+		// product goes through too, passes the weight through
+		// wc_format_decimal() with the shop's decimal separator, so a Danish
+		// shop's "1,5" is "1.5" here, and the carrier is told what
+		// WooCommerce's own cart and shipping reckon with. A weight of
+		// nothing or less is not a weight.
 		$weight = $product->get_weight();
-		if (! is_numeric($weight)) {
+		if (! is_numeric($weight) || (float) $weight <= 0) {
 			continue;
 		}
 
@@ -4595,7 +4602,9 @@ function oko_goods_weight_g(\WC_Order $order): float
 
 /**
  * What the delivery weighs in grams — the order and every addition riding
- * along with it — or null when nothing positive can be said.
+ * along with it — or null when there is nothing Økoskabet would take: no
+ * weight, or one that rounds to less than 1 g or to more than a tonne
+ * (OKO_MAX_ORDER_WEIGHT_G).
  *
  * Counted over the same orders as oko_lines_for() lists the goods of, because
  * it travels beside that list: Økoskabet hands it to the carrier, who plans
@@ -4624,23 +4633,47 @@ function oko_weight_for(\WC_Order $parent, array $additions): ?int
 	 * The plugin's own figure is the products' weights times their
 	 * quantities, the additions included. A shop that knows better — one that
 	 * weighs the order when it packs, or adds its own packaging — returns its
-	 * own figure in grams. Anything that is not a positive number sends no
-	 * weight at all.
+	 * own figure in grams. It is rounded to whole grams, and anything that is
+	 * not then a number from 1 to 1,000,000 sends no weight at all — and on an
+	 * order Økoskabet already has, clears the one it holds with the next
+	 * change, since the order no longer says what that one was.
 	 *
-	 * @param int                  $grams     The plugin's figure, 0 when no product has a weight.
+	 * @param int                  $grams     The plugin's figure, 0 when no product has a weight or it is past a tonne.
 	 * @param \WC_Order            $parent    The order the delivery is booked under.
 	 * @param array<int,\WC_Order> $additions The additions riding along with it.
 	 */
-	$grams = apply_filters('oko_order_weight_g', (int) round($grams), $parent, $additions);
+	$grams = apply_filters('oko_order_weight_g', oko_bounded_grams($grams) ?? 0, $parent, $additions);
 
-	if (! is_numeric($grams)) {
+	return oko_bounded_grams($grams);
+}
+
+/**
+ * Whole grams Økoskabet will take, or null.
+ *
+ * Bounded before the cast: (int) of 1e20 is a number nobody wrote.
+ *
+ * @param mixed $grams
+ */
+function oko_bounded_grams($grams): ?int
+{
+	$grams = is_numeric($grams) ? round((float) $grams) : 0.0;
+	if (! is_finite($grams) || $grams < 1 || $grams > OKO_MAX_ORDER_WEIGHT_G) {
 		return null;
 	}
 
-	$grams = (int) round((float) $grams);
-
-	return $grams > 0 ? $grams : null;
+	return (int) $grams;
 }
+
+/**
+ * The most an order may weigh at Økoskabet, in grams: a tonne.
+ *
+ * Økoskabet refuses anything heavier, and a refused weight costs more than a
+ * missing one — a new order is parked unbooked, and every later change to it
+ * is refused. It is reached by mistake rather than by meat: a shop whose
+ * weight unit is kilograms with weights typed in grams sends 500 kg for a
+ * 500 g pack. Such a weight is not sent at all.
+ */
+const OKO_MAX_ORDER_WEIGHT_G = 1000000;
 
 /**
  * The note for the driver: where to leave it, and what the customer wrote.
@@ -6146,8 +6179,10 @@ function oko_payload_changes(array $sent, array $payload): array
 	$sent    = oko_comparable_payload($sent);
 	$payload = oko_comparable_payload($payload);
 
+	// The whole order, and with it a weight the order no longer has as
+	// `null`: a key left out of the whole payload still reads as "unchanged".
 	if (oko_destination_shape($sent) !== oko_destination_shape($payload)) {
-		return $payload;
+		return $payload + oko_ride_along_changes($sent, $payload);
 	}
 
 	$changes = array();

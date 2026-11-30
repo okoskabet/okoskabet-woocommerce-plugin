@@ -15,20 +15,27 @@ class OrderWeightTest extends \Codeception\TestCase\WPTestCase
 	/** @var array<int,array<string,mixed>> Every PUT body, decoded. */
 	private $puts = array();
 
+	/** @var int What Økoskabet answers a PUT with. */
+	private $put_answer = 200;
+
 	public function setUp(): void
 	{
 		parent::setUp();
 		$this->a_merchant_with_an_account();
 		update_option('woocommerce_weight_unit', 'kg');
-		$this->puts = array();
+		$this->puts       = array();
+		$this->put_answer = 200;
 
-		$puts = &$this->puts;
-		add_filter('pre_http_request', static function ($preempt, $args, $url) use (&$puts) {
+		$puts   = &$this->puts;
+		$answer = &$this->put_answer;
+		add_filter('pre_http_request', static function ($preempt, $args, $url) use (&$puts, &$answer) {
 			if (strpos((string) $url, '/api/v1/shipments/') === false) {
 				return array('response' => array('code' => 200), 'body' => '{}');
 			}
 			if (($args['method'] ?? 'GET') === 'PUT') {
 				$puts[] = json_decode((string) $args['body'], true);
+
+				return array('response' => array('code' => $answer), 'body' => $answer < 300 ? '{}' : '{"error_message":"nej"}');
 			}
 
 			return array('response' => array('code' => 200), 'body' => '{}');
@@ -39,6 +46,7 @@ class OrderWeightTest extends \Codeception\TestCase\WPTestCase
 	{
 		remove_all_filters('oko_order_weight_g');
 		update_option('woocommerce_weight_unit', 'kg');
+		update_option('woocommerce_price_decimal_sep', '.');
 		$this->forget_the_merchant();
 		parent::tearDown();
 	}
@@ -233,12 +241,212 @@ class OrderWeightTest extends \Codeception\TestCase\WPTestCase
 		$payload = oko_shipment_payload($order, $this->merchant());
 		$old     = $payload;
 		unset($old['order_weight_g']);
-		$order->update_meta_data(OKO_SENT_FINGERPRINT_META, oko_shipment_fingerprint($old));
+		// Hashed as 1.6.0 hashed it, not with today's function, which leaves
+		// the weight out itself and so would prove nothing.
+		$order->update_meta_data(OKO_SENT_FINGERPRINT_META, md5((string) wp_json_encode(oko_comparable_payload($old))));
 
 		$held = oko_sent_according_to_the_fingerprint($order, $payload, $this->merchant());
 
 		$this->assertIsArray($held);
 		$this->assertArrayNotHasKey('order_weight_g', $held);
+	}
+
+	/** A tonne is the most Økoskabet takes; the plugin's own figure past it is not sent. */
+	public function test_more_than_a_tonne_is_not_sent(): void
+	{
+		// Weights typed in grams in a shop that weighs in kilograms.
+		$order = $this->an_order('hey_okoskabet_shipping_home', array(array('500', 3)));
+
+		$given = array();
+		add_filter('oko_order_weight_g', static function ($grams) use (&$given) {
+			$given[] = $grams;
+			return $grams;
+		});
+
+		$this->assertArrayNotHasKey('order_weight_g', oko_shipment_payload($order, $this->merchant()));
+		$this->assertSame(array(0), $given, 'The filter is handed 0, not a figure past the limit.');
+	}
+
+	/** Nor is the filter's, however large, and it is bounded before it becomes an integer. */
+	public function test_a_filter_answer_past_a_tonne_is_not_sent(): void
+	{
+		$order = $this->an_order('hey_okoskabet_shipping_home', array(array('1', 1)));
+
+		foreach (array(1000000 => 1000000, 1000001 => null) as $answer => $sent) {
+			$this->answer_the_filter($answer);
+			$this->assertSame($sent, oko_shipment_payload($order, $this->merchant())['order_weight_g'] ?? null, (string) $answer);
+		}
+
+		foreach (array(1e9, 1e20, '1e20', INF, NAN, PHP_INT_MAX) as $answer) {
+			$this->answer_the_filter($answer);
+			$this->assertArrayNotHasKey('order_weight_g', oko_shipment_payload($order, $this->merchant()), var_export($answer, true));
+		}
+	}
+
+	/** A weight that went past a tonne is cleared with the next change, as one gone is. */
+	public function test_a_weight_past_a_tonne_is_cleared_with_the_next_change(): void
+	{
+		$order = $this->an_order_already_at_okoskabet(5000);
+
+		$this->answer_the_filter(1500000);
+		$order->set_billing_phone('+4531223344');
+		$order->save();
+
+		$this->assertCount(1, $this->puts);
+		$this->assertArrayHasKey('order_weight_g', $this->puts[0]);
+		$this->assertNull($this->puts[0]['order_weight_g']);
+	}
+
+	/** A product weight of nothing or less counts as nothing, not as a subtraction. */
+	public function test_a_weight_below_nothing_counts_as_nothing(): void
+	{
+		$order = $this->an_order('hey_okoskabet_shipping_home', array(array('2', 1), array('0', 1), array('-0.5', 1)));
+
+		$this->assertSame(2000, oko_shipment_payload($order, $this->merchant())['order_weight_g']);
+	}
+
+	/**
+	 * A Danish shop types "1,5". WooCommerce's own setter turns it into "1.5"
+	 * with the shop's decimal separator, and so does reading a weight written
+	 * straight into the meta; either way it is 1.5 kg.
+	 */
+	public function test_a_decimal_comma_is_read_as_woocommerce_reads_it(): void
+	{
+		update_option('woocommerce_price_decimal_sep', ',');
+
+		$set = new \WC_Product_Simple();
+		$set->set_name('Sat med komma');
+		$set->set_weight('1,5');
+		$set->save();
+
+		$imported = new \WC_Product_Simple();
+		$imported->set_name('Importeret med komma');
+		$imported->save();
+		update_post_meta($imported->get_id(), '_weight', '1,5');
+
+		$order = $this->an_order('hey_okoskabet_shipping_home', array());
+		$order->add_product(wc_get_product($set->get_id()), 1);
+		$order->add_product(wc_get_product($imported->get_id()), 2);
+		$order->save();
+
+		$this->assertSame(4500, oko_shipment_payload(wc_get_order($order->get_id()), $this->merchant())['order_weight_g']);
+	}
+
+	/**
+	 * With a full stop as the shop's decimal separator WooCommerce reads "1,5"
+	 * as 15, and so does the carrier's weight: what the changelog tells shops.
+	 */
+	public function test_a_comma_in_a_full_stop_shop_is_read_as_woocommerce_reads_it(): void
+	{
+		update_option('woocommerce_price_decimal_sep', '.');
+
+		$order = $this->an_order('hey_okoskabet_shipping_home', array(array('1,5', 1)));
+
+		$items = $order->get_items('line_item');
+		$this->assertSame('15', wc_get_product(reset($items)->get_product_id())->get_weight());
+		$this->assertSame(15000, oko_shipment_payload($order, $this->merchant())['order_weight_g']);
+	}
+
+	/** A product deleted after the order weighs nothing and breaks nothing. */
+	public function test_a_deleted_product_weighs_nothing(): void
+	{
+		$order = $this->an_order('hey_okoskabet_shipping_home', array(array('2', 1), array('3', 1)));
+		$items = $order->get_items('line_item');
+		wp_delete_post(end($items)->get_product_id(), true);
+
+		$this->assertSame(2000, oko_shipment_payload(wc_get_order($order->get_id()), $this->merchant())['order_weight_g']);
+	}
+
+	/** A move from the door to a shed sends the whole order, its weight included. */
+	public function test_a_change_of_shape_carries_the_weight(): void
+	{
+		$order = $this->an_order_already_at_okoskabet(5000);
+
+		$this->answer_the_filter(14250);
+		$order->update_meta_data('_billing_okoskabet_shed_id', 'SKAB-1');
+		$order->save();
+
+		$this->assertCount(1, $this->puts);
+		$this->assertArrayHasKey('reservation', $this->puts[0]);
+		$this->assertSame(14250, $this->puts[0]['order_weight_g']);
+	}
+
+	/** And clears a weight the order no longer has, which leaving it out would not. */
+	public function test_a_change_of_shape_clears_a_weight_that_is_gone(): void
+	{
+		$order = $this->an_order_already_at_okoskabet(5000);
+
+		$this->answer_the_filter(0);
+		$order->update_meta_data('_billing_okoskabet_shed_id', 'SKAB-1');
+		$order->save();
+
+		$this->assertCount(1, $this->puts);
+		$this->assertArrayHasKey('reservation', $this->puts[0]);
+		$this->assertArrayHasKey('order_weight_g', $this->puts[0]);
+		$this->assertNull($this->puts[0]['order_weight_g']);
+	}
+
+	/** A weight Økoskabet took is written down as sent, so it is not sent again. */
+	public function test_a_weight_taken_is_recorded(): void
+	{
+		$order = $this->an_order_already_at_okoskabet(5000);
+
+		$this->answer_the_filter(14250);
+		$order->set_billing_phone('+4531223344');
+		$order->save();
+
+		$fresh = wc_get_order($order->get_id());
+		$this->assertSame(14250, $fresh->get_meta(OKO_SENT_META, true)['order_weight_g']);
+	}
+
+	/** A weight refused is not, so the record still says what Økoskabet holds. */
+	public function test_a_weight_refused_is_not_recorded(): void
+	{
+		$order            = $this->an_order_already_at_okoskabet(5000);
+		$this->put_answer = 422;
+
+		$this->answer_the_filter(14250);
+		$order->set_billing_phone('+4531223344');
+		$order->save();
+
+		$fresh = wc_get_order($order->get_id());
+		$this->assertCount(1, $this->puts);
+		$this->assertSame(5000, $fresh->get_meta(OKO_SENT_META, true)['order_weight_g']);
+	}
+
+	/** An addition written onto the delivery takes the delivery's new weight with its goods. */
+	public function test_an_addition_write_carries_the_new_weight(): void
+	{
+		$parent   = $this->an_order_already_at_okoskabet(5000);
+		$addition = $this->an_order('hey_okoskabet_shipping_home', array(array('2', 1)));
+
+		$this->assertSame(200, oko_write_shipment_contents($parent, array($addition), $this->merchant(), 'Tillæg'));
+
+		$this->assertCount(1, $this->puts);
+		$this->assertSame(7000, $this->puts[0]['order_weight_g']);
+		$this->assertSame(7000, wc_get_order($parent->get_id())->get_meta(OKO_SENT_META, true)['order_weight_g']);
+	}
+
+	/** And an order that never had a weight gets no weight key at all. */
+	public function test_an_addition_write_without_weights_sends_no_weight(): void
+	{
+		$parent = $this->an_order('hey_okoskabet_shipping_home', array(array('', 1)));
+		oko_remember_what_was_sent($parent, oko_shipment_payload($parent, $this->merchant()));
+		$parent->save_meta_data();
+		$addition = $this->an_order('hey_okoskabet_shipping_home', array(array('', 1)));
+
+		oko_write_shipment_contents($parent, array($addition), $this->merchant(), 'Tillæg');
+
+		$this->assertCount(1, $this->puts);
+		$this->assertArrayNotHasKey('order_weight_g', $this->puts[0]);
+	}
+
+	private function answer_the_filter($answer): void
+	{
+		remove_all_filters('oko_order_weight_g');
+		add_filter('oko_order_weight_g', static function () use ($answer) {
+			return $answer;
+		});
 	}
 
 	// ------------------------------------------------------------- helpers
