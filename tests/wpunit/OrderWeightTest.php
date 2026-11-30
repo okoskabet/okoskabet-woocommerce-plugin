@@ -420,11 +420,32 @@ class OrderWeightTest extends \Codeception\TestCase\WPTestCase
 		$parent   = $this->an_order_already_at_okoskabet(5000);
 		$addition = $this->an_order('hey_okoskabet_shipping_home', array(array('2', 1)));
 
-		$this->assertSame(200, oko_write_shipment_contents($parent, array($addition), $this->merchant(), 'Tillæg'));
+		$this->assertSame(200, $this->write_addition($parent, $addition));
 
-		$this->assertCount(1, $this->puts);
+		$this->assertCount(1, $this->puts, 'The write, and no resend after it.');
 		$this->assertSame(7000, $this->puts[0]['order_weight_g']);
 		$this->assertSame(7000, wc_get_order($parent->get_id())->get_meta(OKO_SENT_META, true)['order_weight_g']);
+	}
+
+	/**
+	 * Written as a real addition is: under the hold on the order's additions,
+	 * and remembered on the order afterwards. Without the hold, a save in
+	 * between (which HPOS makes of saving the meta) resends the order before
+	 * it knows of its addition.
+	 */
+	private function write_addition(\WC_Order $parent, \WC_Order $addition): int
+	{
+		$hold = oko_lock_additions_to($parent->get_id());
+		$this->assertNotSame('', $hold);
+
+		try {
+			$code = oko_write_shipment_contents($parent, array($addition), $this->merchant(), 'Tillæg');
+			oko_remember_addition($parent, $addition);
+		} finally {
+			oko_unlock_additions_to($parent->get_id(), $hold);
+		}
+
+		return $code;
 	}
 
 	/** And an order that never had a weight gets no weight key at all. */
@@ -435,7 +456,7 @@ class OrderWeightTest extends \Codeception\TestCase\WPTestCase
 		$parent->save_meta_data();
 		$addition = $this->an_order('hey_okoskabet_shipping_home', array(array('', 1)));
 
-		oko_write_shipment_contents($parent, array($addition), $this->merchant(), 'Tillæg');
+		$this->write_addition($parent, $addition);
 
 		$this->assertCount(1, $this->puts);
 		$this->assertArrayNotHasKey('order_weight_g', $this->puts[0]);
