@@ -20,6 +20,42 @@ Med indstillingen slået til kan Økoskabet også spørge efter en vares aktuell
 pris og lager (kræver stadig, at »Webhook Status« er slået til). Uden
 indstillingen udleveres hverken pris eller lager.
 
+= Ordrens vægt sendes til Økoskabet =
+
+Pluginet sender nu ordrens samlede vægt med til Økoskabet, så fragtmanden kan
+se, hvor mange kilo der skal hentes. Vægten er varernes vægt gange antal, med
+tillæg til ordren, regnet om til gram fra den vægtenhed, butikken bruger i
+WooCommerce. Er en del af en linje refunderet, tæller kun det, kunden stadig
+får. Har ingen af varerne en vægt, sendes der ingen, og en vare med vægten 0
+eller derunder tæller ikke med. Vægten læses, som WooCommerce selv læser den:
+skriver du »1,5« i en butik med komma som decimaltegn, er det 1,5 kg (eller
+hvad butikkens vægtenhed er). Bruger butikken punktum som decimaltegn,
+læser WooCommerce »1,5« som 15, og det gør Økoskabet også, så skriv vægten med
+punktum dér.
+
+Over 1.000 kg sendes der ingen vægt; Økoskabet tager ikke imod mere. Det sker
+typisk, når vægtenheden er kg, men vægtene er tastet i gram.
+
+Vægten sendes med, når ordren ellers sendes: ved bestillingen og hver gang
+ordren ændres, fx når en vare eller et antal ændres. Ændres vægten alene, fx
+fordi en vare får en ny vægt i kataloget, sendes ordren ikke af den grund;
+den nye vægt kommer med næste gang, ordren ændres. Det samme gælder ordrer
+sendt før opdateringen.
+
+En butik, der selv regner ordrens vægt ud, kan give sin egen med filteret
+`oko_order_weight_g` (gram, hele ordren):
+
+```php
+add_filter('oko_order_weight_g', function ($gram, $ordre) {
+	return (int) $ordre->get_meta('_min_samlede_vaegt_i_gram');
+}, 10, 2);
+```
+
+Filterets svar afrundes til hele gram. Er det derefter ikke et tal fra 1 til
+1.000.000, sendes der ingen vægt, og en vægt, Økoskabet allerede har, ryddes
+med ordrens næste ændring. Er pluginets eget tal over 1.000 kg, får filteret
+0.
+
 ## 1.6.0 - 2026-10-28
 
 Tillægsordrer, adresseforslag og etagefelt i kassen, og pakkeriets rettelser
