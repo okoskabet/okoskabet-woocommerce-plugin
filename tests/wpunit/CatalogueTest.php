@@ -5,11 +5,12 @@ use okoskabet_woocommerce_plugin\Rest\OkoRest;
 /**
  * The shop's catalogue, sent to Økoskabet, and price and stock asked live.
  *
- * Off until the shop ticks "Send product catalogue to Økoskabet". On, the
- * whole catalogue goes once a day in pages of a hundred, and a product goes
- * again when it or its stock changes — noted during the request and sent from
- * Action Scheduler afterwards, never inside the save or the checkout. Nothing
- * here leaves the building: Økoskabet is `pre_http_request`.
+ * To every account with a key, until Økoskabet says `catalogue_off` (the shop
+ * not switched on for the club in its admin). The whole catalogue goes once a
+ * day in pages of a hundred, and a product goes again when it or its stock
+ * changes — noted during the request and sent from Action Scheduler
+ * afterwards, never inside the save or the checkout. Nothing here leaves the
+ * building: Økoskabet is `pre_http_request`.
  */
 class CatalogueTest extends \Codeception\TestCase\WPTestCase
 {
@@ -21,12 +22,16 @@ class CatalogueTest extends \Codeception\TestCase\WPTestCase
 	/** What Økoskabet answers: a status code, or null for no answer at all. */
 	private ?int $answer = 200;
 
+	/** And what it says. */
+	private string $answer_body = '{"stored":1}';
+
 	public function setUp(): void
 	{
 		parent::setUp();
 		$this->a_merchant_with_an_account();
-		$this->settings(array('_catalogue_enabled' => 'on', '_webhook_enabled' => 'on'));
+		$this->settings(array('_webhook_enabled' => 'on'));
 		delete_option(OKO_CATALOGUE_LOCK_OPTION);
+		delete_option(OKO_CATALOGUE_OFF_OPTION);
 		$this->nothing_noted();
 		oko_unschedule_catalogue();
 
@@ -41,6 +46,7 @@ class CatalogueTest extends \Codeception\TestCase\WPTestCase
 		$this->forget_the_merchant();
 		delete_option(O_TEXTDOMAIN . '-settings');
 		delete_option(OKO_CATALOGUE_LOCK_OPTION);
+		delete_option(OKO_CATALOGUE_OFF_OPTION);
 		parent::tearDown();
 	}
 
@@ -60,33 +66,83 @@ class CatalogueTest extends \Codeception\TestCase\WPTestCase
 			return new \WP_Error('http_request_failed', 'cURL error 28: Operation timed out');
 		}
 
-		return array('response' => array('code' => $this->answer), 'body' => '{"stored":1}', 'headers' => array(), 'cookies' => array());
+		return array('response' => array('code' => $this->answer), 'body' => $this->answer_body, 'headers' => array(), 'cookies' => array());
 	}
 
-	// --- The setting -------------------------------------------------------
+	// --- Whether Økoskabet wants it ------------------------------------------
 
-	public function test_off_nothing_is_noted_scheduled_or_sent(): void
+	/** Nothing to tick: an account with a key is sent the catalogue until Økoskabet says otherwise. */
+	public function test_with_an_account_the_daily_run_is_scheduled_and_a_change_is_noted(): void
 	{
-		$this->settings(array('_webhook_enabled' => 'on'));
 		add_filter('wp_doing_cron', '__return_true');
 		$product = $this->a_product('Gulerødder', '25');
 
 		oko_schedule_catalogue();
-		$this->assertFalse(as_has_scheduled_action(OKO_CATALOGUE_HOOK));
+		$this->assertNotFalse(as_has_scheduled_action(OKO_CATALOGUE_HOOK, array(), OKO_WEB_SALE_GROUP));
 
 		wc_update_product_stock($product, 3);
-		$this->assertSame(array(), oko_catalogue_noted());
-		$this->assertFalse(has_action('shutdown', 'oko_catalogue_flush'));
+		$this->assertContains($product->get_id(), array_map('intval', array_keys(oko_catalogue_noted())));
+	}
+
+	/**
+	 * Økoskabet says the shop is not switched on for the club: one call that
+	 * day, and nothing noted, sent or tried again until the next day's run.
+	 */
+	public function test_an_account_okoskabet_does_not_want_it_for_is_sent_nothing_more_that_day(): void
+	{
+		$this->a_product('Gulerødder', '25');
+		$this->answer      = 403;
+		$this->answer_body = '{"error":"catalogue_off"}';
 
 		oko_start_catalogue();
 		oko_send_catalogue_page(0);
-		oko_send_catalogue_products(array($product->get_id()));
+		$this->assertCount(1, $this->catalogue_calls());
 
-		$this->assertFalse(as_has_scheduled_action(OKO_CATALOGUE_PAGE_HOOK));
-		$this->assertSame(array(), $this->catalogue_calls());
+		$product = $this->a_product('Æbler', '30');
+		$this->nothing_noted();
+		wc_update_product_stock($product, 3);
+		$this->assertSame(array(), oko_catalogue_noted());
+
+		oko_send_catalogue_products(array($product->get_id()));
+		oko_send_catalogue_page(0);
+		$this->assertCount(1, $this->catalogue_calls());
+		$this->assertSame(array(), $this->pending_retries());
+
+		// The next day's run asks again.
+		$this->answer      = 200;
+		$this->answer_body = '{"stored":2}';
+		as_unschedule_all_actions(OKO_CATALOGUE_PAGE_HOOK);
+		oko_start_catalogue();
+		oko_send_catalogue_page(0);
+		$this->assertCount(2, $this->catalogue_calls());
 	}
 
-	public function test_on_the_daily_run_is_scheduled_and_off_again_it_is_gone(): void
+	/** Said more than a day ago, it is asked again even if no daily run cleared it. */
+	public function test_catalogue_off_counts_for_a_day(): void
+	{
+		$merchant = oko_web_sale_merchants()[0];
+		update_option(OKO_CATALOGUE_OFF_OPTION, array(oko_merchant_account_key($merchant) => time() - DAY_IN_SECONDS - 1));
+		$this->assertFalse(oko_catalogue_off($merchant));
+		$this->assertTrue(oko_catalogue_wanted());
+
+		oko_catalogue_mark_off($merchant);
+		$this->assertTrue(oko_catalogue_off($merchant));
+		$this->assertFalse(oko_catalogue_wanted());
+	}
+
+	/** Any other 403 is not Økoskabet saying no, and is logged as it always was. */
+	public function test_a_refusal_of_another_kind_does_not_stop_the_sending(): void
+	{
+		$product           = $this->a_product('Gulerødder', '25');
+		$this->answer      = 403;
+		$this->answer_body = '<html>Forbidden</html>';
+
+		$this->assertTrue(oko_send_catalogue_ids(array($product->get_id())));
+
+		$this->assertTrue(oko_catalogue_wanted());
+	}
+
+	public function test_without_an_account_nothing_is_scheduled_and_what_was_is_gone(): void
 	{
 		add_filter('wp_doing_cron', '__return_true');
 
@@ -94,11 +150,44 @@ class CatalogueTest extends \Codeception\TestCase\WPTestCase
 		$this->assertNotFalse(as_has_scheduled_action(OKO_CATALOGUE_HOOK, array(), OKO_WEB_SALE_GROUP));
 
 		as_enqueue_async_action(OKO_CATALOGUE_PRODUCTS_HOOK, array(array(1, 2)), OKO_WEB_SALE_GROUP);
-		$this->settings(array());
+		$this->forget_the_merchant();
 		oko_schedule_catalogue();
 
 		$this->assertFalse(as_has_scheduled_action(OKO_CATALOGUE_HOOK));
 		$this->assertFalse(as_has_scheduled_action(OKO_CATALOGUE_PRODUCTS_HOOK));
+		$this->assertFalse(oko_catalogue_wanted());
+	}
+
+	/** Admin switched the shop on: Økoskabet wakes the plugin, which asks again and starts at once. */
+	public function test_a_wake_for_the_catalogue_asks_again_and_starts_from_the_first_page(): void
+	{
+		oko_catalogue_mark_off(oko_web_sale_merchants()[0]);
+
+		$response = $this->signed(array('wake' => 'catalogue', 'timestamp' => time()));
+
+		$this->assertInstanceOf(\WP_REST_Response::class, $response);
+		$this->assertSame(array('woke' => 'catalogue'), $response->get_data());
+		$this->assertTrue(oko_catalogue_wanted());
+		$this->assertSame(array(array(0)), $this->pending_pages());
+	}
+
+	public function test_a_wake_for_nothing_known_or_with_more_in_it_is_refused(): void
+	{
+		foreach (array(
+			array('wake' => 'everything', 'timestamp' => time()),
+			array('wake' => 'catalogue', 'ids' => array(1), 'timestamp' => time()),
+			array('wake' => 'catalogue', 'set_stock' => array(), 'timestamp' => time()),
+		) as $body) {
+			$response = $this->signed($body);
+			$this->assertInstanceOf(\WP_Error::class, $response);
+			$this->assertSame(422, $response->get_error_data()['status']);
+		}
+
+		$this->assertSame(array(), $this->pending_pages());
+
+		$unsigned = $this->signed(array('wake' => 'catalogue', 'timestamp' => time()), 'forkert');
+		$this->assertInstanceOf(\WP_Error::class, $unsigned);
+		$this->assertSame(array(), $this->pending_pages());
 	}
 
 	/** The commission-sale fetch shares the group, and is not taken down with it. */
@@ -625,19 +714,19 @@ class CatalogueTest extends \Codeception\TestCase\WPTestCase
 		);
 	}
 
-	public function test_the_live_lookup_tells_nothing_while_the_catalogue_is_off(): void
+	/** Whether the shop is in the club is Økoskabet's to know; the signature is enough. */
+	public function test_the_live_lookup_needs_only_the_signature(): void
 	{
-		$this->settings(array('_webhook_enabled' => 'on'));
+		oko_catalogue_mark_off(oko_web_sale_merchants()[0]);
 		$product = $this->a_product('Gulerødder', '25');
 
 		$response = $this->lookup(array($product->get_id()), array('stock'));
 
-		$this->assertInstanceOf(\WP_Error::class, $response);
-		$this->assertSame('catalogue_disabled', $response->get_error_code());
-		$this->assertSame(403, $response->get_error_data()['status']);
+		$this->assertInstanceOf(\WP_REST_Response::class, $response);
+		$this->assertSame($product->get_id(), $response->get_data()[0]['id']);
 	}
 
-	/** An Økoskabet that does not send `fields` gets the answer it always had, setting on or off. */
+	/** An Økoskabet that does not send `fields` gets the answer it always had. */
 	public function test_without_fields_the_lookup_answers_as_it_always_has(): void
 	{
 		$product = $this->a_product('Gulerødder', '25');
@@ -653,11 +742,8 @@ class CatalogueTest extends \Codeception\TestCase\WPTestCase
 			'properties' => oko_product_properties($product),
 		)));
 
-		foreach (array(array('_catalogue_enabled' => 'on', '_webhook_enabled' => 'on'), array('_webhook_enabled' => 'on')) as $settings) {
-			$this->settings($settings);
-			$this->assertSame($expected, wp_json_encode($this->lookup(array($product->get_id()))->get_data()));
-			$this->assertSame($expected, wp_json_encode($this->lookup(array($product->get_id()), array('name'))->get_data()));
-		}
+		$this->assertSame($expected, wp_json_encode($this->lookup(array($product->get_id()))->get_data()));
+		$this->assertSame($expected, wp_json_encode($this->lookup(array($product->get_id()), array('name'))->get_data()));
 	}
 
 	/** A simple product turned external is no longer sold here: it is said to be gone. */
@@ -827,17 +913,16 @@ class CatalogueTest extends \Codeception\TestCase\WPTestCase
 		$this->assertContains($product->get_id(), array_map('intval', array_keys(oko_catalogue_noted())));
 	}
 
-	public function test_a_shop_that_does_not_send_its_catalogue_takes_no_stock(): void
+	/** Whether the shop's stock is kept at Økoskabet is Økoskabet's admin's to say; the signature is enough. */
+	public function test_stock_is_taken_on_the_signature_alone(): void
 	{
-		$this->settings(array('_webhook_enabled' => 'on'));
+		oko_catalogue_mark_off(oko_web_sale_merchants()[0]);
 		$product = $this->a_product('Gulerødder', '25');
 
 		$response = $this->set_stock(array(array('id' => $product->get_id(), 'stock_quantity' => 3)));
 
-		$this->assertInstanceOf(\WP_Error::class, $response);
-		$this->assertSame('catalogue_disabled', $response->get_error_code());
-		$this->assertSame(403, $response->get_error_data()['status']);
-		$this->assertFalse(wc_get_product($product->get_id())->get_manage_stock());
+		$this->assertInstanceOf(\WP_REST_Response::class, $response);
+		$this->assertSame(3, wc_get_product($product->get_id())->get_stock_quantity());
 	}
 
 	public function test_a_wrong_signature_or_an_old_timestamp_sets_nothing(): void

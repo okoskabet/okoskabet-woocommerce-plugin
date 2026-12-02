@@ -4,10 +4,43 @@ All notable changes to the Økoskabet WooCommerce Plugin will be documented in t
 
 ## Ikke udgivet
 
+= Kommissionssalg fra okoskabet.dk bliver ordrer i webshoppen =
+
+Sælger butikken varer på kommission gennem okoskabet.dk eller i Økoskabets
+app, bliver hvert salg nu en almindelig ordre i WooCommerce. Varerne trækkes
+fra butikkens lager, og ordren ligger, hvor butikken pakker. Ordren er betalt
+(kunden har betalt Foodshipper), og leveringen er allerede booket hos
+Økoskabet under salgets reference, `web-<id>` eller `app-<id>`. Pluginet
+booker den derfor ikke igen. Varer, butikken selv har, får deres eget produkt
+på ordrelinjen. Andre varer står med titel og pris. Fragten er Foodshipper's,
+så den står til 0 kr. Kunden får sin kvittering fra Økoskabet og ingen mail
+fra butikken, men butikken får sin sædvanlige mail om en ny ordre.
+
+Økoskabet giver pluginet besked, så snart der er et salg, og pluginet henter
+det med det samme. Beskeden er signeret med butikkens webhook-hemmelighed og
+kræver, at »Webhook Status« er slået til. Derudover spørger pluginet selv én
+gang i timen med butikkens API-nøgle, i tilfælde af at en besked ikke kom
+igennem. Den timelige hentning kører med WordPress' planlagte opgaver, som kun
+kører, når nogen besøger siden. En kopi af butikken (alt andet end produktion)
+henter kun salg til en konto på Økoskabets staging.
+
+Annullerer butikken ordren, annulleres salget hos Økoskabet, og kunden får
+pengene tilbage.
+
+= Staging-feltet vises, og skabsvælgeren klarer en tom skabsliste =
+
+Feltet »Staging API« kan igen slås til og fra. Det har en forklaring, og så
+længe staging er slået til, står der med rødt, at ordrer går til Økoskabets
+testsystem og aldrig bliver leveret.
+
+Er der ingen Økoskabe nær kundens adresse, står det nu i kassen, og
+skabsvælgeren går ikke længere i stå som en grå boks. Kan skabene ikke hentes,
+fx fordi Økoskabet afviser nøglen, beder kassen kunden prøve igen eller vælge en
+anden leveringsmetode.
+
 = Varekataloget til Økoskabet =
 
-En ny indstilling, **Send varekatalog til Økoskabet**, er slået fra. Slået til
-sender pluginet butikkens varer til Økoskabet med navn, pris med moms
+Pluginet sender butikkens varer til Økoskabet med navn, pris med moms
 (tilbudsprisen, når et tilbud kører), lager, billede, link, kategorier og de
 synlige egenskaber: alle varer én gang i døgnet, og den enkelte vare, når den
 eller dens lager ændres. Det sker i baggrunden efter gemningen eller købet, så
@@ -16,9 +49,14 @@ ikke nås, sendes ændringerne igen lidt senere. En variabel vare
 sendes som sine variationer. En vare, der slettes, lægges i papirkurven, ikke
 længere er udgivet, er skjult eller har adgangskode, meldes som ikke til salg.
 
-Med indstillingen slået til kan Økoskabet også spørge efter en vares aktuelle
-pris og lager (kræver stadig, at »Webhook Status« er slået til). Uden
-indstillingen udleveres hverken pris eller lager.
+Der er ingen indstilling i pluginet. Om Økoskabet vil have kataloget, sættes
+pr. butik i Økoskabets admin. Er butikken ikke sat op til det, svarer Økoskabet
+nej, og pluginet sender ikke mere før næste døgns forsøg. Slår Økoskabet
+butikken til, beder Økoskabet pluginet sende kataloget med det samme.
+
+Økoskabet kan også spørge efter en vares aktuelle pris og lager. Kaldet er
+signeret med butikkens webhook-hemmelighed, og »Webhook Status« skal være slået
+til.
 
 = Lager styret fra Økoskabet =
 
@@ -26,9 +64,9 @@ Har butikken sit lager hos Økoskabet, sender Økoskabet nu lagertallet til
 butikken. Pluginet sætter det samlede antal på varen, slår lagerstyring til for
 den og lader WooCommerce afgøre, om varen er på lager. For en variabel vare
 gælder tallet den enkelte variation. Et tal, der er talt før det seneste, varen
-har fået, springes over. Det kræver, at »Send varekatalog til Økoskabet« og
-»Webhook Status« er slået til, og at Økoskabet er sat op til at styre butikkens
-lager.
+har fået, springes over. Om butikkens lager styres fra Økoskabet, sættes i
+Økoskabets admin. Kaldet er signeret med butikkens webhook-hemmelighed, og
+»Webhook Status« skal være slået til.
 
 = Ordrens vægt sendes til Økoskabet =
 

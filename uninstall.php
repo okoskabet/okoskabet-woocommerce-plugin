@@ -67,7 +67,9 @@ function o_uninstall_multisite()
  * Removed: the answers remembered from Økoskabet (configuration, shipping
  * methods, shipments, delivery locations, feature prices, the address-lookup
  * rate limit), holds on an order's additions, on the commission-sale
- * fetch and on the catalogue, and the last word on line totals. Each is rebuilt by asking again.
+ * fetch and on the catalogue, the interval the fetch was scheduled with, the
+ * accounts that said they do not want the catalogue, how each account's last
+ * fetch went, and the last word on line totals. Each is rebuilt by asking again.
  *
  * @return void
  */
@@ -99,6 +101,9 @@ function o_uninstall()
 	delete_option('okoskabet_line_totals_last_said');
 	delete_option('_oko_web_sale_lock');
 	delete_option('_oko_catalogue_lock');
+	delete_option('_oko_web_sale_interval');
+	delete_option('_oko_catalogue_off');
+	delete_option('_oko_web_sale_fetch_state');
 }
 
 o_uninstall_multisite();

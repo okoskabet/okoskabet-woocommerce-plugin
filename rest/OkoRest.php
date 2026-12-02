@@ -872,9 +872,16 @@ class OkoRest extends Base
 			return new \WP_Error('timestamp_out_of_range', 'Timestamp outside the accepted window', array('status' => 401));
 		}
 
+		// Økoskabet has something for the plugin to come for. Asked for by
+		// name, never together with a lookup or stock.
+		if (array_key_exists('wake', $signed)) {
+			return self::wake($signed);
+		}
+
 		// Stock from Økoskabet, for a shop whose stock is kept there. Asked
-		// for by name, never together with a lookup, and only from a shop
-		// that sends its catalogue.
+		// for by name, never together with a lookup. Whether the shop's stock
+		// is kept there is Økoskabet's admin's to say; the signature is what
+		// says the call is Økoskabet's.
 		if (array_key_exists('set_stock', $signed)) {
 			return self::set_stock($signed);
 		}
@@ -893,18 +900,12 @@ class OkoRest extends Base
 		$ids = array_slice(array_values($ids), 0, self::PRODUCTS_MAX_IDS);
 
 		// Price and stock now, for Økoskabet's club, asked for by name in
-		// the signed body. Only from a shop that sends its catalogue: one that
-		// has not ticked that has not agreed to hand out its prices and stock.
-		// Without `fields` the answer below is the one it has always been.
+		// the signed body. Which shops are in the club is Økoskabet's admin's
+		// to say, as for the catalogue. Without `fields` the answer below is
+		// the one it has always been.
 		$fields = is_array($signed['fields'] ?? null) ? $signed['fields'] : array();
 		if (in_array('stock', $fields, true)) {
-			// It got through, whatever the answer: that is what the line on
-			// the settings page says.
 			\oko_note_inbound_call('products');
-
-			if (!\oko_catalogue_enabled()) {
-				return new \WP_Error('catalogue_disabled', 'The shop does not send its catalogue to Økoskabet', array('status' => 403));
-			}
 
 			return new \WP_REST_Response(\oko_catalogue_stock_answer($ids), 200);
 		}
@@ -955,10 +956,6 @@ class OkoRest extends Base
 	{
 		\oko_note_inbound_call('products');
 
-		if (!\oko_catalogue_enabled()) {
-			return new \WP_Error('catalogue_disabled', 'The shop does not send its catalogue to Økoskabet', array('status' => 403));
-		}
-
 		if (array_key_exists('ids', $signed)) {
 			return new \WP_Error('ids_and_set_stock', 'A call either asks (ids) or sets stock (set_stock), never both', array('status' => 422));
 		}
@@ -982,6 +979,46 @@ class OkoRest extends Base
 		}
 
 		return new \WP_REST_Response(\oko_catalogue_set_stock($checked, (int) $signed['timestamp']), 200);
+	}
+
+	/**
+	 * Økoskabet says there is something to come for, from a signed body
+	 * already checked: `web_sale_orders`, a commission sale waiting, fetched
+	 * before this answers; or `catalogue`, the shop switched on for the club,
+	 * whose catalogue is then sent from the start.
+	 *
+	 * `busy` (503) while another run is fetching commission sales, so
+	 * Økoskabet asks again rather than the sale waiting for the hourly fetch.
+	 * Refused with 422, not 400: Økoskabet reads a 400 as a plugin from
+	 * before `wake`.
+	 *
+	 * @param array<string,mixed> $signed
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	private static function wake(array $signed)
+	{
+		\oko_note_inbound_call('products');
+
+		if (array_key_exists('ids', $signed) || array_key_exists('set_stock', $signed)) {
+			return new \WP_Error('wake_and_more', 'A wake is a call of its own', array('status' => 422));
+		}
+
+		switch ($signed['wake']) {
+			case 'web_sale_orders':
+				if (!\oko_wake_web_sale_orders()) {
+					return new \WP_Error('busy', 'Already fetching; ask again shortly', array('status' => 503));
+				}
+				break;
+
+			case 'catalogue':
+				\oko_start_catalogue();
+				break;
+
+			default:
+				return new \WP_Error('unknown_wake', 'Nothing to wake for by that name', array('status' => 422));
+		}
+
+		return new \WP_REST_Response(array('woke' => $signed['wake']), 200);
 	}
 
 	public function handle_webhook(\WP_REST_Request $request)

@@ -10,11 +10,15 @@
  * stock by hand. Marc, 4 November 2026: the order is to be in the shop's own
  * webshop, where it is packed and where the stock is.
  *
- * The plugin fetches them (Marc's choice: pull, with the key the shop already
- * has, rather than Økoskabet calling into WordPress). Every five minutes, per
- * account: `GET /api/v1/web_sale_orders` lists what has not been taken in
- * yet, each is made an order, and `POST .../{reference}/created` tells
- * Økoskabet which order it became.
+ * The plugin fetches them, with the key the shop already has, per account:
+ * `GET /api/v1/web_sale_orders` lists what has not been taken in yet, each is
+ * made an order, and `POST .../{reference}/created` tells Økoskabet which
+ * order it became. When: as soon as Økoskabet says there is one (Marc,
+ * 1 December 2026: "kan vi ikke bare sende en besked når der er en ordre?"),
+ * a signed `wake` on the products route (oko_wake_web_sale_orders()), and
+ * once an hour by itself, in case a wake did not get through. WP-Cron runs
+ * only when the site has visitors, so the hourly fetch may be late; the wake
+ * is not.
  *
  * The shipment is Økoskabet's already, so the plugin's own booking never runs
  * on one of these: the order is marked booked under its reference before it is
@@ -30,8 +34,11 @@ const OKO_WEB_SALE_HOOK = 'okoskabet_fetch_web_sale_orders';
 /** The Action Scheduler group, so the shop can find it under Tools → Scheduled Actions. */
 const OKO_WEB_SALE_GROUP = 'okoskabet';
 
-/** Seconds between fetches. */
-const OKO_WEB_SALE_INTERVAL = 300;
+/** Seconds between fetches by the plugin itself; a wake from Økoskabet fetches at once. */
+const OKO_WEB_SALE_INTERVAL = HOUR_IN_SECONDS;
+
+/** The interval the recurring fetch was scheduled with, so one scheduled with another is replaced. */
+const OKO_WEB_SALE_INTERVAL_OPTION = '_oko_web_sale_interval';
 
 /** The reference a commission sale came under, on the order made from it. */
 const OKO_WEB_SALE_REFERENCE_META = '_okoskabet_web_sale_reference';
@@ -86,10 +93,18 @@ function oko_schedule_web_sale_orders(): void
 		return;
 	}
 
+	// One scheduled every five minutes, before Økoskabet woke the plugin, is
+	// replaced by the hourly one.
+	if ($scheduled && (int) get_option(OKO_WEB_SALE_INTERVAL_OPTION, 0) !== OKO_WEB_SALE_INTERVAL) {
+		as_unschedule_all_actions(OKO_WEB_SALE_HOOK, array(), OKO_WEB_SALE_GROUP);
+		$scheduled = false;
+	}
+
 	if (! $scheduled) {
 		// The sixth argument is `$unique` from Action Scheduler 3.6; older ones
 		// take five and ignore it.
 		as_schedule_recurring_action(time() + 60, OKO_WEB_SALE_INTERVAL, OKO_WEB_SALE_HOOK, array(), OKO_WEB_SALE_GROUP, true);
+		update_option(OKO_WEB_SALE_INTERVAL_OPTION, OKO_WEB_SALE_INTERVAL, true);
 	}
 }
 
@@ -137,16 +152,18 @@ function oko_merchant_account_key(array $merchant): string
 }
 
 /**
- * The scheduled run: every account, one after the other.
+ * The scheduled run, and a wake's: every account, one after the other.
  *
  * One account failing — a key Økoskabet refuses, a timeout — leaves the others
  * to be fetched.
+ *
+ * @return bool False when another run holds the fetch, and this one did nothing.
  */
-function oko_fetch_web_sale_orders(): void
+function oko_fetch_web_sale_orders(): bool
 {
 	$hold = time() . ':' . wp_generate_uuid4();
 	if (! oko_take_hold(OKO_WEB_SALE_LOCK_OPTION, $hold, OKO_WEB_SALE_LOCK_SECONDS)) {
-		return;
+		return false;
 	}
 
 	try {
@@ -162,6 +179,27 @@ function oko_fetch_web_sale_orders(): void
 		// new holder's alone.
 		oko_let_go_of_hold(OKO_WEB_SALE_LOCK_OPTION, $hold);
 	}
+
+	return true;
+}
+
+/**
+ * Økoskabet has a sale waiting: fetch now, in the request that said so.
+ *
+ * Answered when the orders are made, so a sale is in the shop by the time
+ * Økoskabet hears back. While another run is fetching, what it got may be
+ * from before this sale: Økoskabet is told `busy` and asks again a little
+ * later, rather than the plugin leaving the sale for the hourly run.
+ *
+ * @return bool False when another run holds the fetch.
+ */
+function oko_wake_web_sale_orders(): bool
+{
+	if (oko_web_sale_merchants() === array()) {
+		return true;
+	}
+
+	return oko_fetch_web_sale_orders();
 }
 
 /**
