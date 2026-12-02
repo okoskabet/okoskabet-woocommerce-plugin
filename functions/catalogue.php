@@ -11,9 +11,13 @@
  * be, and what is sent here is the fallback, so it has to be fresh — the whole
  * catalogue once a day, and a product as soon as it or its stock changes.
  *
- * Off until the shop ticks "Send product catalogue to Økoskabet". Off, nothing
- * is sent, nothing is scheduled, and the live lookup tells neither price nor
- * stock.
+ * Whether Økoskabet wants it is Økoskabet's to say, per account, where admin
+ * switches the shop on for the club (Marc, 1 December 2026: "det skal hænge
+ * sammen og indstilles af admin"); there is nothing to tick here. An account
+ * not switched on answers `catalogue_off`, and is sent nothing more until the
+ * next day's run tries again, or until Økoskabet wakes the plugin to send
+ * (`wake: catalogue` on the products route). The live lookup and the stock
+ * Økoskabet sets need only the signature.
  *
  * What a product id *is* — for sale, gone, a variable product standing for its
  * variations — is decided when it is sent, never when it is noted. A product
@@ -23,8 +27,8 @@
  * @package okoskabet_woocommerce_plugin
  */
 
-/** The setting, in the plugin's settings option. */
-const OKO_CATALOGUE_SETTING = '_catalogue_enabled';
+/** Accounts that answered `catalogue_off`, by oko_merchant_account_key(), and when. */
+const OKO_CATALOGUE_OFF_OPTION = '_oko_catalogue_off';
 
 /** The daily run, which starts a chain of pages. */
 const OKO_CATALOGUE_HOOK = 'okoskabet_send_catalogue';
@@ -80,17 +84,59 @@ add_action('before_delete_post', 'oko_catalogue_note_post_going');
 add_action('woocommerce_before_delete_product_variation', 'oko_catalogue_note_product');
 add_action('transition_post_status', 'oko_catalogue_note_status_change', 10, 3);
 
-/** Whether the shop has ticked "Send product catalogue to Økoskabet". */
-function oko_catalogue_enabled(): bool
+/**
+ * Whether Økoskabet said `catalogue_off` to this account within the day.
+ *
+ * Within the day only, so an account is tried again even if the daily run
+ * that should clear it did not run.
+ *
+ * @param array<string,mixed> $merchant
+ */
+function oko_catalogue_off(array $merchant): bool
 {
-	$settings = o_get_settings();
+	$off = (array) get_option(OKO_CATALOGUE_OFF_OPTION, array());
+	$at  = (int) ($off[oko_merchant_account_key($merchant)] ?? 0);
 
-	return ! empty($settings[OKO_CATALOGUE_SETTING]);
+	return $at > time() - OKO_CATALOGUE_INTERVAL;
 }
 
 /**
- * Keep the daily run scheduled while the setting is on, and nothing at all
- * while it is off.
+ * Whether any account is to have the catalogue: one with a key that has not
+ * said `catalogue_off` within the day.
+ */
+function oko_catalogue_wanted(): bool
+{
+	foreach (oko_web_sale_merchants() as $merchant) {
+		if (! oko_catalogue_off($merchant)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Økoskabet does not want this account's catalogue: nothing more is sent to
+ * it until the next day's run.
+ *
+ * @param array<string,mixed> $merchant
+ */
+function oko_catalogue_mark_off(array $merchant): void
+{
+	$off = (array) get_option(OKO_CATALOGUE_OFF_OPTION, array());
+	$off[oko_merchant_account_key($merchant)] = time();
+	update_option(OKO_CATALOGUE_OFF_OPTION, $off, true);
+}
+
+/** Every account asked again, as the day's run and a wake from Økoskabet do. */
+function oko_catalogue_clear_off(): void
+{
+	delete_option(OKO_CATALOGUE_OFF_OPTION);
+}
+
+/**
+ * Keep the daily run scheduled while there is an account to send to, and
+ * nothing at all while there is none.
  *
  * Asked where the commission-sale fetch is asked (oko_schedule_web_sale_orders),
  * for the same reasons: a shop that clears its scheduled actions would
@@ -106,10 +152,10 @@ function oko_schedule_catalogue(): void
 		return;
 	}
 
-	if (! oko_catalogue_enabled() || oko_web_sale_merchants() === array()) {
+	if (oko_web_sale_merchants() === array()) {
 		// Asked on every admin page, so one question, not three: without the
 		// daily run nothing schedules a page, and a page or a list of changes
-		// left behind does nothing while the setting is off.
+		// left behind sends to no account.
 		if (as_has_scheduled_action(OKO_CATALOGUE_HOOK)) {
 			oko_unschedule_catalogue();
 		}
@@ -117,8 +163,8 @@ function oko_schedule_catalogue(): void
 	}
 
 	if (! as_has_scheduled_action(OKO_CATALOGUE_HOOK, array(), OKO_WEB_SALE_GROUP)) {
-		// A minute from now, so a shop that has just ticked the box sends its
-		// catalogue straight away rather than tomorrow.
+		// A minute from now, so a shop that has just put in its key asks
+		// straight away rather than tomorrow.
 		as_schedule_recurring_action(time() + 60, OKO_CATALOGUE_INTERVAL, OKO_CATALOGUE_HOOK, array(), OKO_WEB_SALE_GROUP, true);
 	}
 }
@@ -141,18 +187,19 @@ function oko_unschedule_catalogue(): void
 }
 
 /**
- * The daily run: the first page, unless a chain is already on its way.
+ * The daily run, and a wake's: every account asked again, and the first page,
+ * unless a chain is already on its way.
  *
  * A catalogue too big to send in a day would otherwise have a second chain
- * started behind the first, every day, each sending everything.
+ * started behind the first, every day, each sending everything. An account
+ * that is not to have it says so to the first page, and the chain stops there:
+ * one call a day.
  */
 function oko_start_catalogue(): void
 {
-	if (! oko_catalogue_enabled()) {
-		return;
-	}
+	oko_catalogue_clear_off();
 
-	if (as_has_scheduled_action(OKO_CATALOGUE_PAGE_HOOK)) {
+	if (! function_exists('as_has_scheduled_action') || as_has_scheduled_action(OKO_CATALOGUE_PAGE_HOOK)) {
 		return;
 	}
 
@@ -177,7 +224,8 @@ function oko_start_catalogue(): void
  */
 function oko_send_catalogue_page($after = 0): void
 {
-	if (! oko_catalogue_enabled()) {
+	// Every account has said it does not want it: the chain ends here.
+	if (! oko_catalogue_wanted()) {
 		return;
 	}
 
@@ -287,9 +335,6 @@ function oko_catalogue_variation_counts(array $parent_ids): array
  */
 function oko_send_catalogue_products($ids = array(), $attempt = 0): void
 {
-	if (! oko_catalogue_enabled()) {
-		return;
-	}
 
 	$ids = array_values(array_filter(array_map('intval', (array) $ids), static fn(int $id): bool => $id > 0));
 	if ($ids === array() || oko_send_catalogue_ids($ids)) {
@@ -352,6 +397,12 @@ function oko_send_catalogue_ids(array $ids): bool
 
 	$taken = true;
 	foreach ($by_account as $index => $entries) {
+		// Routed among every account, then left out for one that does not
+		// want it: with one of two accounts left, every product would
+		// otherwise go to that one.
+		if (oko_catalogue_off($merchants[$index])) {
+			continue;
+		}
 		foreach (array_chunk(array_values($entries), OKO_CATALOGUE_BATCH) as $chunk) {
 			$taken = oko_post_catalogue($merchants[$index], $chunk) && $taken;
 		}
@@ -645,6 +696,15 @@ function oko_post_catalogue(array $merchant, array $entries): bool
 	}
 
 	$code = (int) wp_remote_retrieve_response_code($response);
+
+	// The account is not switched on for the club in Økoskabet's admin: not
+	// a failure, and not logged, since a shop not in the club says so every
+	// day.
+	if ($code === 403 && oko_catalogue_refused_as($response) === 'catalogue_off') {
+		oko_catalogue_mark_off($merchant);
+		return true;
+	}
+
 	// 404 is an Økoskabet without the endpoint; said once a day per page it
 	// would bury everything else in the log.
 	if ($code !== 200 && $code !== 404) {
@@ -652,6 +712,18 @@ function oko_post_catalogue(array $merchant, array $entries): bool
 	}
 
 	return $code !== 429 && $code < 500;
+}
+
+/**
+ * The `error` code of Økoskabet's refusal, or an empty string.
+ *
+ * @param array<string,mixed> $response
+ */
+function oko_catalogue_refused_as($response): string
+{
+	$body = json_decode((string) wp_remote_retrieve_body($response), true);
+
+	return is_array($body) && is_string($body['error'] ?? null) ? $body['error'] : '';
 }
 
 /**
@@ -678,7 +750,7 @@ function &oko_catalogue_noted(): array
  */
 function oko_catalogue_note_product($product): void
 {
-	if (! oko_catalogue_enabled()) {
+	if (! oko_catalogue_wanted()) {
 		return;
 	}
 
@@ -702,7 +774,7 @@ function oko_catalogue_note_product($product): void
  */
 function oko_catalogue_note_post_going($post_id): void
 {
-	if (! oko_catalogue_enabled()) {
+	if (! oko_catalogue_wanted()) {
 		return;
 	}
 
@@ -771,7 +843,7 @@ function oko_catalogue_flush(): void
 	$ids   = array_values($noted);
 	$noted = array();
 
-	if ($ids === array() || ! oko_catalogue_enabled() || ! function_exists('as_enqueue_async_action')) {
+	if ($ids === array() || ! function_exists('as_enqueue_async_action')) {
 		return;
 	}
 

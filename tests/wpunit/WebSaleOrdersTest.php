@@ -40,6 +40,7 @@ class WebSaleOrdersTest extends \Codeception\TestCase\WPTestCase
 	{
 		$this->forget_the_merchant();
 		delete_option(OKO_WEB_SALE_LOCK_OPTION);
+		delete_option(O_TEXTDOMAIN . '-settings');
 		parent::tearDown();
 	}
 
@@ -472,6 +473,56 @@ class WebSaleOrdersTest extends \Codeception\TestCase\WPTestCase
 		$this->assertTrue(oko_take_hold(OKO_WEB_SALE_LOCK_OPTION, time() . ':next', OKO_WEB_SALE_LOCK_SECONDS));
 	}
 
+	/** Økoskabet says a sale is waiting: it is an order by the time Økoskabet hears back. */
+	public function test_a_wake_takes_the_sale_in_before_it_answers(): void
+	{
+		$this->sales = array($this->a_sale('web-123'));
+
+		$response = $this->wake('web_sale_orders');
+
+		$this->assertInstanceOf(\WP_REST_Response::class, $response);
+		$this->assertSame(array('woke' => 'web_sale_orders'), $response->get_data());
+		$this->assertInstanceOf(\WC_Order::class, oko_web_sale_order('web-123'));
+		$this->assertCount(1, $this->requests_to('POST', '/api/v1/web_sale_orders/web-123/created'));
+	}
+
+	/** Another run fetching may have fetched before the sale: Økoskabet is told to ask again. */
+	public function test_a_wake_while_another_run_fetches_is_answered_busy(): void
+	{
+		$this->sales = array($this->a_sale('web-123'));
+		$this->assertTrue(oko_take_hold(OKO_WEB_SALE_LOCK_OPTION, time() . ':other', OKO_WEB_SALE_LOCK_SECONDS));
+
+		$response = $this->wake('web_sale_orders');
+
+		$this->assertInstanceOf(\WP_Error::class, $response);
+		$this->assertSame('busy', $response->get_error_code());
+		$this->assertSame(503, $response->get_error_data()['status']);
+		$this->assertNull(oko_web_sale_order('web-123'));
+	}
+
+	/** Woken when there is a sale, the plugin asks by itself once an hour; a five-minute fetch is replaced. */
+	public function test_the_fetch_by_itself_is_hourly_and_replaces_the_five_minute_one(): void
+	{
+		add_filter('wp_doing_cron', '__return_true');
+		as_unschedule_all_actions(OKO_WEB_SALE_HOOK);
+		delete_option(OKO_WEB_SALE_INTERVAL_OPTION);
+		as_schedule_recurring_action(time() + 60, 300, OKO_WEB_SALE_HOOK, array(), OKO_WEB_SALE_GROUP);
+
+		oko_schedule_web_sale_orders();
+
+		$actions = as_get_scheduled_actions(array('hook' => OKO_WEB_SALE_HOOK, 'status' => \ActionScheduler_Store::STATUS_PENDING));
+		$this->assertCount(1, $actions);
+		$this->assertSame(HOUR_IN_SECONDS, (int) reset($actions)->get_schedule()->get_recurrence());
+
+		// Asked again, the hourly one is left as it is.
+		oko_schedule_web_sale_orders();
+		$this->assertCount(1, as_get_scheduled_actions(array('hook' => OKO_WEB_SALE_HOOK, 'status' => \ActionScheduler_Store::STATUS_PENDING)));
+
+		remove_all_filters('wp_doing_cron');
+		as_unschedule_all_actions(OKO_WEB_SALE_HOOK);
+		delete_option(OKO_WEB_SALE_INTERVAL_OPTION);
+	}
+
 	/** The customer has their receipt from Økoskabet; the shop still hears of the order. */
 	public function test_the_shop_is_mailed_and_the_customer_is_not(): void
 	{
@@ -538,6 +589,28 @@ class WebSaleOrdersTest extends \Codeception\TestCase\WPTestCase
 		$product->save();
 
 		return $product;
+	}
+
+	/**
+	 * Økoskabet waking the plugin, signed as it sends it.
+	 *
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	private function wake(string $what)
+	{
+		update_option(O_TEXTDOMAIN . '-settings', array('_webhook_enabled' => 'on'));
+		$config = get_option(\okoskabet_woocommerce_plugin\Integrations\Merchants::OPTION_KEY);
+		$config['merchants']['default']['webhook_secret'] = 'hemmelighed';
+		\okoskabet_woocommerce_plugin\Integrations\Merchants::save_config($config);
+
+		$raw     = (string) wp_json_encode(array('wake' => $what, 'timestamp' => time()));
+		$request = new \WP_REST_Request('POST', '/wp/v2/okoskabet/products/default');
+		$request->set_url_params(array('merchant_id' => 'default'));
+		$request->set_header('content-type', 'application/json');
+		$request->set_header('x-hmac-sha256', hash_hmac('sha256', $raw, 'hemmelighed'));
+		$request->set_body($raw);
+
+		return (new \okoskabet_woocommerce_plugin\Rest\OkoRest())->handle_products($request);
 	}
 
 	/** @return array<int,array{method:string,url:string,body:string}> */
