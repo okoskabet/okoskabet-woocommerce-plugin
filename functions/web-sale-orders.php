@@ -199,6 +199,10 @@ function oko_wake_web_sale_orders(): bool
 		return true;
 	}
 
+	// Økoskabet waits a minute for the answer. If it gives up first, the
+	// orders are still made rather than left half built for the next run.
+	ignore_user_abort(true);
+
 	return oko_fetch_web_sale_orders();
 }
 
