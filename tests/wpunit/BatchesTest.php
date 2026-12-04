@@ -112,6 +112,79 @@ class BatchesTest extends \Codeception\TestCase\WPTestCase
 		$this->assertSame(array(array('best_before' => '2026-12-15')), oko_product_batches($product));
 	}
 
+	public function test_a_year_written_with_two_digits_is_this_century(): void
+	{
+		$this->set_up_as_gaardmester();
+		$product = $this->a_product();
+		update_post_meta($product->get_id(), 'batch_oversigt', array(
+			array('holdbarhedsdato' => '15/12/26', 'antal_enheder' => '1'),
+			array('holdbarhedsdato' => '15/12/0026', 'antal_enheder' => '2'),
+		));
+
+		$this->assertSame(
+			array(array('best_before' => '2026-12-15', 'quantity' => 1), array('quantity' => 2)),
+			oko_product_batches($product)
+		);
+	}
+
+	/** "1e30" is a number to PHP and to no shop; a count beyond what Økoskabet stores is the most it stores. */
+	public function test_a_quantity_is_a_count_written_out_in_digits(): void
+	{
+		$this->set_up_as_gaardmester();
+		$product = $this->a_product();
+		update_post_meta($product->get_id(), 'batch_oversigt', array(
+			array('holdbarhedsdato' => '01/12/2026', 'antal_enheder' => '1e30'),
+			array('holdbarhedsdato' => '02/12/2026', 'antal_enheder' => '99999999999999999999'),
+			array('holdbarhedsdato' => '03/12/2026', 'antal_enheder' => '7,5'),
+			array('holdbarhedsdato' => '04/12/2026', 'antal_enheder' => '-3'),
+			array('holdbarhedsdato' => '05/12/2026', 'antal_enheder' => 4.0),
+			array('holdbarhedsdato' => '06/12/2026', 'antal_enheder' => 1e30),
+		));
+
+		$this->assertSame(
+			array(
+				array('best_before' => '2026-12-01'),
+				array('best_before' => '2026-12-02', 'quantity' => 2147483647),
+				array('best_before' => '2026-12-03', 'quantity' => 7),
+				array('best_before' => '2026-12-04'),
+				array('best_before' => '2026-12-05', 'quantity' => 4),
+				array('best_before' => '2026-12-06', 'quantity' => 2147483647),
+			),
+			oko_product_batches($product)
+		);
+	}
+
+	/**
+	 * Økoskabet keeps the first 20. What is on the shelf comes first, so a long
+	 * history of used batches never pushes it out; each group in the shop's order.
+	 */
+	public function test_batches_with_something_left_come_before_those_that_are_gone(): void
+	{
+		$this->set_up_as_gaardmester();
+		$product = $this->a_product();
+		$rows    = array();
+		for ($day = 1; $day <= 25; $day++) {
+			$rows[] = array('holdbarhedsdato' => sprintf('%02d/11/2026', $day), 'antal_enheder' => '0');
+		}
+		$rows[] = array('holdbarhedsdato' => '10/12/2026', 'antal_enheder' => '5');
+		$rows[] = array('holdbarhedsdato' => '11/12/2026', 'antal_enheder' => '');
+		$rows[] = array('holdbarhedsdato' => '12/12/2026', 'antal_enheder' => '3');
+		update_post_meta($product->get_id(), 'batch_oversigt', $rows);
+
+		$batches = oko_product_batches($product);
+
+		$this->assertCount(28, $batches, 'every row is still sent');
+		$this->assertSame(
+			array(
+				array('best_before' => '2026-12-10', 'quantity' => 5),
+				array('best_before' => '2026-12-11'),
+				array('best_before' => '2026-12-12', 'quantity' => 3),
+				array('best_before' => '2026-11-01', 'quantity' => 0),
+			),
+			array_slice($batches, 0, 4)
+		);
+	}
+
 	// --- A batch number ------------------------------------------------------
 
 	public function test_without_a_number_field_the_place_in_the_list_is_not_sent_as_one(): void

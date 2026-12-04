@@ -30,6 +30,9 @@
 /** The date format a shop is assumed to write in until it says otherwise: Danish, as ACF shows it. */
 const OKO_BATCH_DATE_FORMAT = 'd/m/Y';
 
+/** The most of a batch Økoskabet keeps a count of; what it stores a quantity in holds no more. */
+const OKO_BATCH_MOST_UNITS = 2147483647;
+
 /**
  * Where the shop keeps its batches, or `null` while it has not said.
  *
@@ -62,6 +65,13 @@ function oko_batch_setup(): ?array
  * A variation with no rows of its own has its parent's: that is where a shop
  * keeps a list for the product as a whole.
  *
+ * Batches with something left come first, then those the shop has said are
+ * gone, each in the shop's own order. Økoskabet keeps the first 20
+ * (`Okoskabet.Packing.Batch`), and a product with a long history of used
+ * batches at the top of its list would otherwise have the ones on the shelf
+ * cut off (Marc, 4 December 2026). A row without a quantity may be on the
+ * shelf, and goes with the first.
+ *
  * @return array<int,array<string,int|string>>|null
  */
 function oko_product_batches(\WC_Product $product): ?array
@@ -76,15 +86,21 @@ function oko_product_batches(\WC_Product $product): ?array
 		$rows = oko_batch_rows((int) $product->get_parent_id(), $setup);
 	}
 
-	$batches = array();
+	$left = array();
+	$gone = array();
 	foreach ($rows as $row) {
 		$batch = oko_batch_entry($row, $setup);
-		if ($batch !== array()) {
-			$batches[] = $batch;
+		if ($batch === array()) {
+			continue;
+		}
+		if (($batch['quantity'] ?? null) === 0) {
+			$gone[] = $batch;
+		} else {
+			$left[] = $batch;
 		}
 	}
 
-	return $batches;
+	return array_merge($left, $gone);
 }
 
 /**
@@ -147,9 +163,9 @@ function oko_batch_entry(array $row, array $setup): array
 	}
 
 	if ($setup['quantity'] !== '') {
-		$quantity = $row[$setup['quantity']] ?? null;
-		if (is_scalar($quantity) && is_numeric(trim((string) $quantity)) && (float) $quantity >= 0) {
-			$entry['quantity'] = (int) floor((float) $quantity);
+		$quantity = oko_batch_quantity($row[$setup['quantity']] ?? null);
+		if ($quantity !== null) {
+			$entry['quantity'] = $quantity;
 		}
 	}
 
@@ -165,11 +181,42 @@ function oko_batch_entry(array $row, array $setup): array
 }
 
 /**
+ * How many of a batch, as a whole number, or `null` for what is not a count.
+ *
+ * Written out in digits, as a person or ACF's number field writes it, with a
+ * fraction rounded down. Not "1e30", which PHP reads as a number but no shop
+ * means, and which would come out as any number at all once made whole. A
+ * count beyond what Økoskabet stores is the most it stores.
+ *
+ * @param mixed $value
+ */
+function oko_batch_quantity($value): ?int
+{
+	if (is_int($value)) {
+		return $value >= 0 ? min($value, OKO_BATCH_MOST_UNITS) : null;
+	}
+	if (is_float($value)) {
+		$value = is_finite($value) ? sprintf('%.6F', $value) : '';
+	}
+	if (! is_string($value) || ! preg_match('/^\d+(?:[.,]\d+)?$/', trim($value))) {
+		return null;
+	}
+
+	$whole = ltrim(preg_split('/[.,]/', trim($value))[0], '0');
+
+	return strlen($whole) > 10 ? OKO_BATCH_MOST_UNITS : min((int) $whole, OKO_BATCH_MOST_UNITS);
+}
+
+/**
  * A shop's date as `Y-m-d`, or `null` for one that is not a date.
  *
  * In the shop's own format first, then as ACF stores a date picker (`Ymd`)
  * and as ISO, so a list read without ACF, or a shop that changed its return
  * format, still reads. A date that does not exist — 31/02 — is not a date.
+ *
+ * A year written with two digits, "15/12/26", reads as 2026: `Y` takes it as
+ * the year 26, so the shop's format is also tried with `y`, and a year
+ * outside this century is not taken from any of them.
  *
  * @param mixed $value
  */
@@ -187,10 +234,14 @@ function oko_batch_date($value, string $format): ?string
 		return null;
 	}
 
-	foreach (array_unique(array($format, 'Ymd', 'Y-m-d')) as $candidate) {
+	foreach (array_unique(array($format, str_replace('Y', 'y', $format), 'Ymd', 'Y-m-d')) as $candidate) {
 		$date   = \DateTimeImmutable::createFromFormat('!' . $candidate, $text);
 		$errors = \DateTimeImmutable::getLastErrors();
-		if ($date !== false && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
+		if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+			continue;
+		}
+		$year = (int) $date->format('Y');
+		if ($year >= 2000 && $year <= 2099) {
 			return $date->format('Y-m-d');
 		}
 	}
