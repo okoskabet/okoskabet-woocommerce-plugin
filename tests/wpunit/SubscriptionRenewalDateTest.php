@@ -28,6 +28,12 @@ class SubscriptionRenewalDateTest extends \Codeception\TestCase\WPTestCase
 	/** @var callable|null */
 	private $first_order_filter;
 
+	/** @var callable|null */
+	private $subscription_filter;
+
+	/** @var callable|null */
+	private $throwing_filter;
+
 	public function setUp(): void
 	{
 		parent::setUp();
@@ -44,6 +50,14 @@ class SubscriptionRenewalDateTest extends \Codeception\TestCase\WPTestCase
 		if ($this->first_order_filter !== null) {
 			remove_filter('okoskabet_subscription_first_order', $this->first_order_filter);
 			$this->first_order_filter = null;
+		}
+		if ($this->subscription_filter !== null) {
+			remove_filter('okoskabet_renewal_subscription', $this->subscription_filter);
+			$this->subscription_filter = null;
+		}
+		if ($this->throwing_filter !== null) {
+			remove_filter('okoskabet_filtered_delivery_dates', $this->throwing_filter, 1);
+			$this->throwing_filter = null;
 		}
 		$this->forget_the_merchant();
 		parent::tearDown();
@@ -88,6 +102,72 @@ class SubscriptionRenewalDateTest extends \Codeception\TestCase\WPTestCase
 		$this->assertArrayNotHasKey('reservation', $this->sent[0]);
 		$this->assertSame('8620', $this->sent[0]['home_delivery']['postal_code'] ?? null);
 		$this->assertSame($this->first_offered_thursday(), $this->sent[0]['delivery_date'] ?? null);
+	}
+
+	/**
+	 * Nothing thrown while working out the date stops the shipment.
+	 *
+	 * The reader's trial on 4 December 2026 had a TypeError from the date
+	 * filter bubble out of hey_after_order_placed() before the POST: no
+	 * shipment, and no note on the order.
+	 */
+	public function test_an_error_while_dating_sends_it_without_a_date_and_says_so(): void
+	{
+		$this->throwing_filter = static function () {
+			throw new \TypeError('filter_dates_for_cart(): Argument #1 ($dates) must be of type array');
+		};
+		add_filter('okoskabet_filtered_delivery_dates', $this->throwing_filter, 1);
+		$first   = $this->order('hey_okoskabet_shipping_shed', $this->a_past_thursday(), '7');
+		$renewal = $this->renewal_of($first, 'hey_okoskabet_shipping_shed');
+
+		$this->send($renewal);
+
+		$this->assertCount(1, $this->sent, 'still sent');
+		$this->assertArrayNotHasKey('delivery_date', $this->sent[0]);
+		$this->assertStringContainsString('could not be worked out', $this->notes_on($renewal));
+	}
+
+	/** Moved from a shed to home, and no day free: home, without a date, not to the old shed. */
+	public function test_a_renewal_moved_home_with_no_free_day_is_not_sent_to_the_old_shed(): void
+	{
+		$this->offered = $this->without_thursdays($this->offered);
+		$first   = $this->order('hey_okoskabet_shipping_shed', $this->a_past_thursday(), '7');
+		$renewal = $this->renewal_of($first, 'hey_okoskabet_shipping_home');
+
+		$this->send($renewal);
+
+		$this->assertCount(1, $this->sent);
+		$this->assertArrayNotHasKey('delivery_date', $this->sent[0]);
+		$this->assertArrayNotHasKey('reservation', $this->sent[0], 'not to shed 7');
+		$this->assertSame('8620', $this->sent[0]['home_delivery']['postal_code'] ?? null);
+	}
+
+	/** The subscription moved to shed 9 after the first order: shed 9 it is. */
+	public function test_the_subscriptions_current_shed_wins_over_the_first_orders(): void
+	{
+		$first   = $this->order('hey_okoskabet_shipping_shed', $this->a_past_thursday(), '7');
+		$renewal = $this->renewal_of($first, 'hey_okoskabet_shipping_shed');
+		$this->subscription_with($renewal, $this->a_past_thursday(), '9');
+
+		$this->send($renewal);
+
+		$this->assertCount(1, $this->sent);
+		$this->assertSame('9', (string) ($this->sent[0]['reservation']['shed_id'] ?? ''));
+		$this->assertSame($this->first_offered_on(4, $this->offered_for_shed_9()), $this->sent[0]['delivery_date'] ?? null);
+	}
+
+	/** The subscription moved to Tuesdays after a Thursday first order: a Tuesday it is. */
+	public function test_the_subscriptions_changed_weekday_wins_over_the_first_orders(): void
+	{
+		$first   = $this->order('hey_okoskabet_shipping_home', $this->a_past_thursday(), '');
+		$renewal = $this->renewal_of($first, 'hey_okoskabet_shipping_home');
+		$tuesday = (new \DateTimeImmutable($this->a_past_thursday(), wp_timezone()))->modify('-2 days')->format('Y-m-d');
+		$this->subscription_with($renewal, $tuesday, '');
+
+		$this->send($renewal);
+
+		$this->assertCount(1, $this->sent);
+		$this->assertSame($this->first_offered_on(2, $this->offered), $this->sent[0]['delivery_date'] ?? null);
 	}
 
 	/** Never dropped: sent without a date, and the order says why. */
@@ -136,6 +216,7 @@ class SubscriptionRenewalDateTest extends \Codeception\TestCase\WPTestCase
 			return $this->answer(200, array('sheds' => array(
 				array('id' => 3, 'delivery_dates' => $this->next_days(14)),
 				array('id' => 7, 'delivery_dates' => $this->offered),
+				array('id' => 9, 'delivery_dates' => $this->offered_for_shed_9()),
 			)));
 		}
 		if (strpos($url, '/api/v1/home_delivery') !== false) {
@@ -222,6 +303,50 @@ class SubscriptionRenewalDateTest extends \Codeception\TestCase\WPTestCase
 		$order->save();
 
 		return wc_get_order($order->get_id());
+	}
+
+	/**
+	 * Tell the plugin which subscription the renewal was made from, as it
+	 * stands now: its own date and shed.
+	 */
+	private function subscription_with(\WC_Order $renewal, string $date, string $shed_id): void
+	{
+		$subscription = $this->order('hey_okoskabet_shipping_shed', $date, $shed_id);
+		$renewal_id   = $renewal->get_id();
+		$sub_id       = $subscription->get_id();
+		$this->subscription_filter = static function ($answer, \WC_Order $order) use ($renewal_id, $sub_id) {
+			return $order->get_id() === $renewal_id ? wc_get_order($sub_id) : $answer;
+		};
+		add_filter('okoskabet_renewal_subscription', $this->subscription_filter, 10, 2);
+	}
+
+	/** Shed 9 delivers every other day from tomorrow, so it is told apart from shed 7. */
+	private function offered_for_shed_9(): array
+	{
+		return array_values(array_filter($this->next_days(21), static function (string $day): bool {
+			return (int) (new \DateTimeImmutable($day))->format('w') === 4
+				&& (int) (new \DateTimeImmutable($day))->format('W') % 2 === 0;
+		}));
+	}
+
+	/** @param string[] $days */
+	private function without_thursdays(array $days): array
+	{
+		return array_values(array_filter($days, static function (string $day): bool {
+			return (int) (new \DateTimeImmutable($day))->format('w') !== 4;
+		}));
+	}
+
+	/** @param string[] $days */
+	private function first_offered_on(int $weekday, array $days): string
+	{
+		foreach ($days as $day) {
+			if ((int) (new \DateTimeImmutable($day))->format('w') === $weekday) {
+				return $day;
+			}
+		}
+
+		$this->fail('the test offers no such weekday');
 	}
 
 	/** A Thursday some weeks gone: the first order's date, by renewal time. */

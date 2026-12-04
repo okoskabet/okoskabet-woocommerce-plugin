@@ -110,14 +110,85 @@ it( 'is dated on the first coming offered day on the first order\'s weekday', fu
 	assert_contains( '2026-12-10', $renewal->notes[0] );
 } );
 
-it( 'takes the shed from the first order, not from what the renewal carries', function () {
+it( 'the subscription\'s shed as it stands now wins over the first order\'s', function () {
+	// Moved from shed 7 to shed 9 after the first order.
+	$renewal      = oko_renewal_test_renewal();
+	$subscription = new WC_Order( 50, array(
+		'_billing_okoskabet_delivery_date' => OKO_RENEWAL_FIRST_THURSDAY,
+		'_billing_okoskabet_shed_id'       => '9',
+	) );
+
+	oko_date_a_renewal( $renewal, oko_renewal_test_first(), oko_renewal_test_days( array( '2026-12-10' ), $asked ), OKO_RENEWAL_TODAY, $subscription );
+
+	assert_same( array( '9' ), $asked );
+	assert_same( '9', $renewal->get_meta( '_billing_okoskabet_shed_id' ) );
+} );
+
+it( 'without the subscription, the shed copied onto the renewal wins over the first order\'s', function () {
+	// The copy is the subscription's, as it stood when the renewal was made.
 	$renewal = oko_renewal_test_renewal();
-	$renewal->update_meta_data( '_billing_okoskabet_shed_id', '99' );
+	$renewal->update_meta_data( '_billing_okoskabet_shed_id', '9' );
+
+	oko_date_a_renewal( $renewal, oko_renewal_test_first(), oko_renewal_test_days( array( '2026-12-10' ), $asked ), OKO_RENEWAL_TODAY );
+
+	assert_same( array( '9' ), $asked );
+} );
+
+it( 'the first order\'s shed is used when the renewal and subscription have none', function () {
+	$renewal = oko_renewal_test_renewal();
+	$renewal->delete_meta_data( '_billing_okoskabet_shed_id' );
 
 	oko_date_a_renewal( $renewal, oko_renewal_test_first(), oko_renewal_test_days( array( '2026-12-10' ), $asked ), OKO_RENEWAL_TODAY );
 
 	assert_same( array( '7' ), $asked );
 	assert_same( '7', $renewal->get_meta( '_billing_okoskabet_shed_id' ) );
+} );
+
+it( 'the subscription\'s changed weekday wins over the first order\'s', function () {
+	// First order on a Thursday; the subscription since moved to Tuesdays.
+	$renewal      = oko_renewal_test_renewal();
+	$subscription = new WC_Order( 50, array(
+		'_billing_okoskabet_delivery_date' => '2026-10-06',
+		'_billing_okoskabet_shed_id'       => '7',
+	) );
+
+	oko_date_a_renewal( $renewal, oko_renewal_test_first(), oko_renewal_test_days( array( '2026-12-08', '2026-12-10' ) ), OKO_RENEWAL_TODAY, $subscription );
+
+	assert_same( '2026-12-08', $renewal->get_meta( '_billing_okoskabet_delivery_date' ) );
+	assert_contains( 'Tuesday', $renewal->notes[0] ?? '' );
+} );
+
+it( 'a subscription date still to come is not delivered before', function () {
+	// Set to deliver from Thursday the 17th: the 10th is too early.
+	$renewal      = oko_renewal_test_renewal();
+	$subscription = new WC_Order( 50, array(
+		'_billing_okoskabet_delivery_date' => '2026-12-17',
+		'_billing_okoskabet_shed_id'       => '7',
+	) );
+
+	oko_date_a_renewal( $renewal, oko_renewal_test_first(), oko_renewal_test_days( array( '2026-12-10', '2026-12-17', '2026-12-24' ) ), OKO_RENEWAL_TODAY, $subscription );
+
+	assert_same( '2026-12-17', $renewal->get_meta( '_billing_okoskabet_delivery_date' ) );
+} );
+
+it( 'a renewal moved to home delivery loses the copied shed when no day is found', function () {
+	$renewal = oko_renewal_test_renewal( array( 'hey_okoskabet_shipping_home' ) );
+
+	oko_date_a_renewal( $renewal, oko_renewal_test_first(), oko_renewal_test_days( array() ), OKO_RENEWAL_TODAY );
+
+	assert_same( '', $renewal->get_meta( '_billing_okoskabet_delivery_date' ) );
+	assert_same( '', $renewal->get_meta( '_billing_okoskabet_shed_id' ), 'or it would be sent to the old shed' );
+} );
+
+it( 'a renewal moved to home delivery loses the copied shed when its date is kept', function () {
+	$renewal = oko_renewal_test_renewal( array( 'hey_okoskabet_shipping_home' ) );
+	$renewal->update_meta_data( '_billing_okoskabet_delivery_date', '2026-12-12' );
+
+	oko_date_a_renewal( $renewal, oko_renewal_test_first(), oko_renewal_test_days( array( '2026-12-10' ) ), OKO_RENEWAL_TODAY );
+
+	assert_same( '2026-12-12', $renewal->get_meta( '_billing_okoskabet_delivery_date' ) );
+	assert_same( '', $renewal->get_meta( '_billing_okoskabet_shed_id' ) );
+	assert_true( $renewal->saves > 0 );
 } );
 
 it( 'skips a day the shop does not deliver on, rather than inventing one', function () {
@@ -307,7 +378,7 @@ it( 'the first order has no date of its own', function () {
 	oko_date_a_renewal( $renewal, oko_renewal_test_first( array( '_billing_okoskabet_delivery_date' => '' ) ), oko_renewal_test_days( array( '2026-12-10' ) ), OKO_RENEWAL_TODAY );
 
 	assert_same( '', $renewal->get_meta( '_billing_okoskabet_delivery_date' ) );
-	assert_contains( 'no delivery date to take the weekday from', $renewal->notes[0] ?? '' );
+	assert_contains( 'has a delivery date to take the weekday from', $renewal->notes[0] ?? '' );
 } );
 
 it( 'a collection from the shop is not guessed at', function () {
