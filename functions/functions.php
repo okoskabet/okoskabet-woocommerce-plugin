@@ -5151,8 +5151,10 @@ function hey_after_order_placed(int $order_id, string $old_status, string $new_s
 		// nothing at Økoskabet to delete. Asking anyway answered 404 and put
 		// "Error trying to delete order" in the log for every one the shop
 		// cancelled. Ours, or sent all the same, still asks: a shipment it
-		// cannot find is better asked about than left standing.
-		if (! oko_order_is_ours($order) && empty($order->get_meta('billing_okoskabet_done', true))) {
+		// cannot find is better asked about than left standing. "Sent" reads
+		// both places the mark has been kept, as versions before March 2026
+		// put it beside the order on a shop with WooCommerce's order tables.
+		if (! oko_order_is_ours($order) && ! oko_booked_by_plugin($order)) {
 			return;
 		}
 

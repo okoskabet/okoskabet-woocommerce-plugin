@@ -86,6 +86,21 @@ class CancellingAnOrderNeverSentTest extends \Codeception\TestCase\WPTestCase
 		$this->assertCount(1, $this->deletes);
 	}
 
+	/**
+	 * Versions before March 2026 wrote the mark with `update_post_meta()`,
+	 * which on WooCommerce's own order tables puts it beside the order, not
+	 * on it. Such an order was sent, and is asked about too.
+	 */
+	public function test_an_order_on_own_shipping_marked_by_a_very_old_version_is_still_deleted(): void
+	{
+		$order = $this->an_order_on('flat_rate');
+		update_post_meta($order->get_id(), 'billing_okoskabet_done', true);
+
+		$this->cancel($order);
+
+		$this->assertCount(1, $this->deletes);
+	}
+
 	private function cancel(\WC_Order $order): void
 	{
 		$order = wc_get_order($order->get_id());
