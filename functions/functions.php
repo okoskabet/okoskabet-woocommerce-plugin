@@ -1941,6 +1941,29 @@ function oko_fee_tax_ratio(string $tax_class): float
 // removes its second address line at a later priority than ours would leave
 // the customer with neither: we would see it there, add nothing, and it would
 // then be taken away.
+add_filter('woocommerce_form_field_text', 'oko_addon_field_without_optional', 10, 2);
+
+/**
+ * Our add-on field, without WooCommerce's "(optional)".
+ *
+ * On the shop's own add-on method the number is what the checkout asks for
+ * before it lets the order through, and "(valgfri)" next to the field said the
+ * opposite. Everywhere else the question itself — "Adding to an earlier
+ * order?" — already says it can be left empty. Only our field: a shop's own
+ * billing_order_id is drawn as the shop set it up.
+ *
+ * @param string $field The field's HTML.
+ * @param string $key   The field's key.
+ */
+function oko_addon_field_without_optional($field, $key)
+{
+	if ($key !== 'billing_okoskabet_addon_order') {
+		return $field;
+	}
+
+	return preg_replace('#(&nbsp;)?<span class="optional">.*?</span>#', '', (string) $field);
+}
+
 add_filter('woocommerce_checkout_fields', 'custom_override_checkout_fields', 1000);
 add_filter('woocommerce_checkout_get_value', 'oko_checkout_starts_without_last_orders_choice', 10, 2);
 
@@ -5121,6 +5144,15 @@ function hey_after_order_placed(int $order_id, string $old_status, string $new_s
 		// A commission sale Økoskabet has as another order (409) is that
 		// order's shipment; this one has none of its own to delete.
 		if (oko_is_web_sale_order($order) && oko_booked_reference($order) === '') {
+			return;
+		}
+
+		// An order on the shop's own shipping that was never sent to us has
+		// nothing at Økoskabet to delete. Asking anyway answered 404 and put
+		// "Error trying to delete order" in the log for every one the shop
+		// cancelled. Ours, or sent all the same, still asks: a shipment it
+		// cannot find is better asked about than left standing.
+		if (! oko_order_is_ours($order) && empty($order->get_meta('billing_okoskabet_done', true))) {
 			return;
 		}
 
