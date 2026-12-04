@@ -4,6 +4,17 @@ All notable changes to the Økoskabet WooCommerce Plugin will be documented in t
 
 ## Ikke udgivet
 
+= Fornyelser fra WooCommerce Subscriptions får en leveringsdato =
+
+En fornyelsesordre fra WooCommerce Subscriptions sendes nu til Økoskabet med
+en leveringsdato i stedet for at lande blandt de ubehandlede forsendelser.
+Datoen ligger på samme ugedag som abonnementets første ordre og går til samme
+skab. Ved hjemmelevering går den til fornyelsens adresse. Det er den første
+kommende dag på den ugedag, som butikkens leveringsdage tillader for skabet
+eller postnummeret, spurgt på samme måde som kassen spørger. Kan der ikke
+findes en sådan dag, sendes fornyelsen uden dato som før, og ordren får en
+note om hvorfor. Andre ordrer uden dato sendes som før.
+
 = Kommissionssalg fra okoskabet.dk bliver ordrer i webshoppen =
 
 Sælger butikken varer på kommission gennem okoskabet.dk eller i Økoskabets

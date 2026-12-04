@@ -13,6 +13,10 @@
  *
  * It now goes without a date and lands among Økoskabet's unprocessable
  * shipments, where somebody gives it one.
+ *
+ * A subscription renewal is the exception: it is given the weekday and shed of
+ * the subscription's first order before it gets this far, and only lands here
+ * when no such day can be found. See SubscriptionRenewalDateTest.
  */
 class OrderWithoutDeliveryDateTest extends \Codeception\TestCase\WPTestCase
 {
