@@ -464,7 +464,7 @@ function oko_catalogue_entry(\WC_Product $product): array
 		return oko_catalogue_gone((int) $product->get_id());
 	}
 
-	return array(
+	$entry = array(
 		'id'             => (int) $product->get_id(),
 		'name'           => oko_catalogue_name($product),
 		'price'          => $price,
@@ -475,6 +475,15 @@ function oko_catalogue_entry(\WC_Product $product): array
 		'categories'     => oko_catalogue_categories($product),
 		'properties'     => oko_product_properties($product),
 	);
+
+	// Only from a shop that has said where its batches are: a key left out
+	// keeps what Økoskabet has, an empty list says the product has none.
+	$batches = oko_product_batches($product);
+	if ($batches !== null) {
+		$entry['batches'] = $batches;
+	}
+
+	return $entry;
 }
 
 /**

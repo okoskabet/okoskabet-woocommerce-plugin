@@ -1918,3 +1918,43 @@ msgstr "Kommissionssalg gennem Økoskabet (%1$s). Betalt til Foodshipper, og kun
 #, php-format
 msgid "Økoskabet already has commission sale %s as another order, so this one may be a second order for the same goods. Check before you pack it. Cancelling this one does not touch the sale at Økoskabet."
 msgstr "Økoskabet har allerede kommissionssalg %s som en anden ordre, så denne kan være en ordre nummer to på de samme varer. Tjek den, før du pakker. Annullerer du denne, rører det ikke salget hos Økoskabet."
+
+#: backend/views/settings.php
+msgid "Batches: the product field"
+msgstr "Batches: varens felt"
+
+#: backend/views/settings.php
+msgid "The product field that lists your batches, one row per batch, e.g. an ACF repeater. Its best-before dates, quantities and batch numbers go to Økoskabet with your products and with each order line, so the packing slip can show them. Every row is sent, also those with nothing left. Empty: nothing is sent."
+msgstr "Varefeltet med jeres batches, én række pr. batch, fx et ACF-gentagelsesfelt. Holdbarhedsdato, antal og batchnummer sendes til Økoskabet med jeres varer og på hver ordrelinje, så følgesedlen kan vise dem. Alle rækker sendes, også dem, der ikke er flere af. Tomt: intet sendes."
+
+#: backend/views/settings.php
+msgid "Batches: best-before date"
+msgstr "Batches: holdbarhedsdato"
+
+#: backend/views/settings.php
+msgid "The name of the field in each row that holds the best-before date."
+msgstr "Navnet på feltet i hver række, der har holdbarhedsdatoen."
+
+#: backend/views/settings.php
+msgid "Batches: date format"
+msgstr "Batches: datoformat"
+
+#: backend/views/settings.php
+msgid "How the date is written, in PHP's notation: d/m/Y is 15/12/2026, Y-m-d is 2026-12-15. A date stored by an ACF date picker is read either way."
+msgstr "Hvordan datoen er skrevet, i PHP's notation: d/m/Y er 15/12/2026, Y-m-d er 2026-12-15. En dato gemt af ACF's datovælger læses under alle omstændigheder."
+
+#: backend/views/settings.php
+msgid "Batches: quantity"
+msgstr "Batches: antal"
+
+#: backend/views/settings.php
+msgid "The name of the field in each row that holds how many you have of the batch. Optional."
+msgstr "Navnet på feltet i hver række, der har, hvor mange I har af batchen. Valgfrit."
+
+#: backend/views/settings.php
+msgid "Batches: batch number"
+msgstr "Batches: batchnummer"
+
+#: backend/views/settings.php
+msgid "The name of the field in each row that holds the batch number. Optional: leave it empty if your batches have no number. The row's place in the list is not sent as one."
+msgstr "Navnet på feltet i hver række, der har batchnummeret. Valgfrit: lad det stå tomt, hvis jeres batches ikke har et nummer. Rækkens plads på listen sendes ikke som nummer."
