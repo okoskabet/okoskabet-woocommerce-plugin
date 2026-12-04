@@ -2225,6 +2225,8 @@ function oko_addon_say_if_it_is_too_late(): void
 	// without an order to add to, so say what is missing before the customer
 	// presses the button — no number included.
 	if (oko_shop_takes_additions() && oko_checkout_chose_addon_shipping()) {
+		// Not "unknown" before there is an email to match the number on;
+		// see below.
 		if ($answer['reason'] === 'unknown' && oko_addon_email_in_checkout() === '') {
 			return;
 		}
@@ -2277,25 +2279,6 @@ function oko_addon_own_method_refusal(string $reason): string
 		default:
 			return __('This shipping method is for adding to an order you have already placed. Write that order\'s number in the field for it, or choose another shipping method.', O_TEXTDOMAIN);
 	}
-}
-
-/**
- * Whether one of the rates a checkout posts is a shipping method the shop
- * uses for add-ons. Rate ids are "method_id:instance_id", the key the
- * settings page stores.
- *
- * @param array<int|string,mixed> $rate_ids
- */
-function oko_rate_ids_include_addon_shipping(array $rate_ids): bool
-{
-	foreach ($rate_ids as $rate_id) {
-		$parts = explode(':', (string) $rate_id, 2);
-		if (count($parts) === 2 && oko_is_addon_shipping_method($parts[0], (int) $parts[1])) {
-			return true;
-		}
-	}
-
-	return false;
 }
 
 add_action('woocommerce_checkout_create_order', 'oko_addon_inherits_the_delivery', 25, 2);
@@ -6772,8 +6755,10 @@ function okoskabet_woocommerce_plugin_after_checkout_validation(array $fields): 
 	$shipping_method = $fields['shipping_method'][0] ?? '';
 
 	// The shop's own add-on method only with an earlier order to add to. See
-	// oko_addon_own_method_refusal().
-	if (oko_shop_takes_additions() && oko_rate_ids_include_addon_shipping((array) ($fields['shipping_method'] ?? array()))) {
+	// oko_addon_own_method_refusal(). Asked of the rate chosen, not of its id:
+	// WooCommerce has put the posted choice in the session and worked out the
+	// rates before this runs, and a rate id need not be "method:instance".
+	if (oko_shop_takes_additions() && oko_checkout_chose_addon_shipping()) {
 		$answer = oko_addon_in_checkout();
 		if ($answer['order'] === null) {
 			wc_add_notice(oko_addon_own_method_refusal($answer['reason']), 'error');

@@ -108,11 +108,11 @@ med ordrens næste ændring. Er pluginets eget tal over 1.000 kg, får filteret
 
 En fragtmetode, butikken har krydset af under »Fragtmetoder til tillæg til en
 tidligere ordre«, kan ikke længere bruges uden en tidligere ordre at lægge
-varerne på. Mangler ordrenummeret, passer det ikke til kundens mailadresse,
-eller kan ordren ikke tage mere med, afviser kassen bestillingen og siger hvorfor:
-kunden skal rette nummeret eller vælge en anden fragtmetode. Før gik sådan en
-ordre igennem til metodens pris, hos Gaardmester gratis, uden at blive lagt på
-nogen levering. Fragtmetoder, der ikke er krydset af, er uændrede.
+varerne på. Mangler ordrenummeret, passer det ikke til kundens mailadresse, har
+ordren ingen levering hos Økoskabet, eller kan den ikke tage mere med, afviser
+kassen bestillingen og siger hvorfor: kunden skal rette nummeret eller vælge en
+anden fragtmetode. Før gik sådan en ordre igennem til metodens pris, uden at
+blive lagt på nogen levering. Fragtmetoder, der ikke er krydset af, er uændrede.
 
 ## 1.6.0 - 2026-10-28
 

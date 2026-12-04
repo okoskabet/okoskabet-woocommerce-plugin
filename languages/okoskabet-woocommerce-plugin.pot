@@ -239,12 +239,7 @@ msgid "Shipping methods for an add-on to an earlier order"
 msgstr ""
 
 #: backend/views/settings.php:216
-msgid ""
-"Your own shipping methods that mean \"add this to an order I have already "
-"placed\". A customer who picks one and writes the earlier order's number at "
-"checkout has the goods put on that order's delivery with Økoskabet. "
-"Økoskabet's own shipping methods always work this way and need not be "
-"ticked. Only when \"Ask about additions to an earlier order\" is on."
+msgid "Your own shipping methods that mean \"add this to an order I have already placed\". A customer who picks one and writes the earlier order's number at checkout has the goods put on that order's delivery with Økoskabet. Without an earlier order that can still take more, the checkout refuses the method and asks for the number or another shipping method. Økoskabet's own shipping methods always work this way and need not be ticked. Only when \"Ask about additions to an earlier order\" is on."
 msgstr ""
 
 #: backend/views/settings.php:202
@@ -805,11 +800,6 @@ msgstr ""
 msgid ""
 "We cannot find that order number on your email address. This is ordered on "
 "its own, with its own delivery."
-msgstr ""
-
-msgid ""
-"We cannot find that order number on your email address, so this is not added"
-" to an earlier order."
 msgstr ""
 
 #. translators: %s: the product's name.

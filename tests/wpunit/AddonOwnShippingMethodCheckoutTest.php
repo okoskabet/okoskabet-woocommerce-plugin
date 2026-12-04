@@ -175,6 +175,32 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		);
 	}
 
+	/**
+	 * Known by the rate chosen, not by the shape of its id: a shipping plugin
+	 * may call its rates something other than "method:instance".
+	 */
+	public function test_the_ticked_method_under_another_rate_id_is_refused_too(): void
+	{
+		$addon = $this->addon_pickup;
+		add_filter('woocommerce_package_rates', static function ($rates) use ($addon) {
+			$renamed = array();
+			foreach ($rates as $id => $rate) {
+				if ($rate->get_instance_id() === $addon) {
+					$rate->set_id('gaardmester-tillaeg');
+					$id = 'gaardmester-tillaeg';
+				}
+				$renamed[$id] = $rate;
+			}
+			return $renamed;
+		}, 5);
+
+		$reply = $this->checkout_reply($this->addon_pickup, '', 'gaardmester-tillaeg');
+		remove_all_filters('woocommerce_package_rates', 5);
+
+		$this->assertStringContainsString('"result":"failure"', $reply);
+		$this->assertStringContainsString(__('This shipping method is for adding to an order you have already placed. Write that order\'s number in the field for it, or choose another shipping method.', O_TEXTDOMAIN), $this->messages_in($reply));
+	}
+
 	/** An order of the customer's that has no delivery of ours is not one to ride along with. */
 	public function test_the_ticked_method_on_an_order_without_a_delivery_is_refused(): void
 	{
@@ -291,8 +317,6 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		);
 	}
 
-	// --- Helpers ------------------------------------------------------------
-
 	/** On the ticked method with no number yet, the checkout says what the method is for. */
 	public function test_on_the_ticked_method_without_a_number_the_checkout_asks_for_one(): void
 	{
@@ -308,6 +332,8 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 
 		$this->assertStringContainsString(esc_html(__('This shipping method is for adding to an order you have already placed. Write that order\'s number in the field for it, or choose another shipping method.', O_TEXTDOMAIN)), $notice);
 	}
+
+	// --- Helpers ------------------------------------------------------------
 
 	/** The checkout's notice, with one of the pickups chosen and a refused number. */
 	private function notice_for(int $instance_id, string $case): string
@@ -370,10 +396,10 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	}
 
 	/** Post a checkout with one of the local pickups chosen, and return what it answered. */
-	private function checkout_reply(int $instance_id, string $number): string
+	private function checkout_reply(int $instance_id, string $number, ?string $rate_id = null): string
 	{
 		$this->a_basket();
-		$rate_id = 'local_pickup:' . $instance_id;
+		$rate_id = $rate_id ?? 'local_pickup:' . $instance_id;
 		WC()->session->set('chosen_shipping_methods', array($rate_id));
 
 		$form = array(
