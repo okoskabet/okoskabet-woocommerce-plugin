@@ -114,6 +114,14 @@ kassen bestillingen og siger hvorfor: kunden skal rette nummeret eller vælge en
 anden fragtmetode. Før gik sådan en ordre igennem til metodens pris, uden at
 blive lagt på nogen levering. Fragtmetoder, der ikke er krydset af, er uændrede.
 
+= Mindre rettelser =
+
+- Pluginets eget felt til tillæg viser ikke længere »(valgfri)«. På butikkens
+  egen tillægsmetode kræver kassen nummeret, og teksten sagde det modsatte.
+- En annulleret ordre på butikkens egen fragt, som aldrig blev sendt til
+  Økoskabet, giver ikke længere en fejl i loggen. Pluginet spørger ikke
+  Økoskabet om en forsendelse, der ikke findes.
+
 ## 1.6.0 - 2026-10-28
 
 Tillægsordrer, adresseforslag og etagefelt i kassen, og pakkeriets rettelser
