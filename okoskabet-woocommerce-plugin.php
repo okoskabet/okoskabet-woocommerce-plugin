@@ -136,6 +136,7 @@ require_once O_PLUGIN_ROOT . 'functions/functions.php';
 require_once O_PLUGIN_ROOT . 'functions/web-sale-orders.php';
 require_once O_PLUGIN_ROOT . 'functions/catalogue.php';
 require_once O_PLUGIN_ROOT . 'functions/subscription-renewals.php';
+require_once O_PLUGIN_ROOT . 'functions/batches.php';
 
 // Add your new plugin on the wiki: https://github.com/WPBP/WordPress-Plugin-Boilerplate-Powered/wiki/Plugin-made-with-this-Boilerplate
 

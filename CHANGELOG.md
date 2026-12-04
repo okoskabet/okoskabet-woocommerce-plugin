@@ -115,6 +115,18 @@ Filterets svar afrundes til hele gram. Er det derefter ikke et tal fra 1 til
 med ordrens næste ændring. Er pluginets eget tal over 1.000 kg, får filteret
 0.
 
+= Holdbarhed og batch til følgesedlen =
+
+Har butikken sine batches på varen, fx som et ACF-gentagelsesfelt med én
+række pr. batch, kan pluginet sende dem til Økoskabet. Så kan pakkeriets
+følgeseddel vise holdbarhedsdato og batch. Butikken skriver i pluginets
+indstillinger, hvilket felt der har batchene, og hvad felterne for
+holdbarhedsdato, antal og batchnummer hedder, samt datoens format. Alle
+rækker sendes med varekataloget og på hver ordrelinje, også dem, der ikke er
+flere af. Batchnummer sendes kun fra et felt, butikken har peget på. Uden
+opsætning sender pluginet præcis det samme som før. En ændring i batchene
+sender ikke åbne ordrer igen.
+
 = Butikkens egen tillægsmetode kræver en ordre at lægge til =
 
 En fragtmetode, butikken har krydset af under »Fragtmetoder til tillæg til en

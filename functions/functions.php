@@ -4017,6 +4017,7 @@ function oko_order_line_items(\WC_Order $order, ?array $merchant = null): array
 		$tags          = array();
 		$properties    = array();
 		$image         = '';
+		$batches       = null;
 
 		if ($item instanceof \WC_Order_Item_Product) {
 			$product_id = (int) $item->get_product_id();
@@ -4044,6 +4045,7 @@ function oko_order_line_items(\WC_Order $order, ?array $merchant = null): array
 				$tags       = oko_product_tags($product);
 				$properties = oko_product_properties($product);
 				$image      = oko_product_image_url($product);
+				$batches    = oko_product_batches($product);
 			}
 
 			// A variation line: the goods are the parent product, and what the
@@ -4093,6 +4095,12 @@ function oko_order_line_items(\WC_Order $order, ?array $merchant = null): array
 			'properties'    => $properties,
 			'image'         => $image,
 		);
+
+		// From a shop that has said where its batches are (functions/batches.php).
+		// A shop that has not sends the line as it always has.
+		if ($batches !== null) {
+			$line['batches'] = $batches;
+		}
 
 		// Left out rather than sent empty when the shop is not asked for it:
 		// an update that carries no `total` keeps the one the line already
@@ -6041,8 +6049,8 @@ function oko_comparable_payload(array $payload): array
 /**
  * The keys of a line that come from the catalogue, not from the order.
  *
- * A new picture on a product, a tag, a category or an attribute is an edit of
- * the product, and every open order with that product would have read it as
+ * A new picture on a product, a tag, a category, an attribute or a batch is an
+ * edit of the product, and every open order with that product would have read it as
  * an edit of the order: its next save, a status change from a webhook
  * included, sent the goods again. That is a PUT of the whole list for each of
  * them, and any change Økoskabet refused before went along with it, to be
@@ -6050,7 +6058,7 @@ function oko_comparable_payload(array $payload): array
  * kept in the record of what was sent. They still travel whenever the goods
  * do, which is when the packing room reads them.
  */
-const OKO_CATALOGUE_LINE_KEYS = array('tags', 'properties', 'image');
+const OKO_CATALOGUE_LINE_KEYS = array('tags', 'properties', 'image', 'batches');
 
 /**
  * What goes with a change and never makes one on its own.
