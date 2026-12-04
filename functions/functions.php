@@ -2221,23 +2221,6 @@ function oko_addon_say_if_it_is_too_late(): void
 		return;
 	}
 
-	// On the shop's own add-on method the checkout will not go through
-	// without an order to add to, so say what is missing before the customer
-	// presses the button — no number included.
-	if (oko_shop_takes_additions() && oko_checkout_chose_addon_shipping()) {
-		// Not "unknown" before there is an email to match the number on;
-		// see below.
-		if ($answer['reason'] === 'unknown' && oko_addon_email_in_checkout() === '') {
-			return;
-		}
-		echo '<tr class="okoskabet-addon-notice"><td colspan="2">' . esc_html(oko_addon_own_method_refusal($answer['reason'])) . '</td></tr>';
-		return;
-	}
-
-	if ($answer['reason'] === '') {
-		return;
-	}
-
 	// Not before there is an email to check against. The email field comes
 	// after the address in the form, so a customer who fills the order number
 	// first would otherwise be told their own order number is not recognised,
@@ -2246,14 +2229,45 @@ function oko_addon_say_if_it_is_too_late(): void
 		return;
 	}
 
-	// "Already sent" is not always true — the order may be cancelled, or past
-	// the day's cutoff — and a shop should not tell a customer something that
-	// is not so. What they need is the same either way: it cannot take more.
-	$message = $answer['reason'] === 'too_late'
-		? __('That order can no longer take anything more. This is ordered on its own, with its own delivery.', O_TEXTDOMAIN)
-		: __('We cannot find that order number on your email address. This is ordered on its own, with its own delivery.', O_TEXTDOMAIN);
+	// On the shop's own add-on method the checkout will not go through, so
+	// say what is missing before the customer presses the button — no
+	// number included.
+	$message = oko_addon_own_method_refused();
+	if ($message === null) {
+		if ($answer['reason'] === '') {
+			return;
+		}
+
+		// "Already sent" is not always true — the order may be cancelled, or
+		// past the day's cutoff — and a shop should not tell a customer
+		// something that is not so. What they need is the same either way: it
+		// cannot take more.
+		$message = $answer['reason'] === 'too_late'
+			? __('That order can no longer take anything more. This is ordered on its own, with its own delivery.', O_TEXTDOMAIN)
+			: __('We cannot find that order number on your email address. This is ordered on its own, with its own delivery.', O_TEXTDOMAIN);
+	}
 
 	echo '<tr class="okoskabet-addon-notice"><td colspan="2">' . esc_html($message) . '</td></tr>';
+}
+
+/**
+ * Why this checkout may not go through on the shop's own add-on method, or
+ * null when it may.
+ *
+ * One answer for the notice above the freight and for the refusal when the
+ * order is placed, so the two cannot disagree. Asked of the rate chosen, not of
+ * its id: a rate id need not be "method:instance", and WooCommerce has put the
+ * posted choice in the session and worked out the rates before it validates.
+ */
+function oko_addon_own_method_refused(): ?string
+{
+	if (! oko_shop_takes_additions() || ! oko_checkout_chose_addon_shipping()) {
+		return null;
+	}
+
+	$answer = oko_addon_in_checkout();
+
+	return $answer['order'] === null ? oko_addon_own_method_refusal($answer['reason']) : null;
 }
 
 /**
@@ -6755,14 +6769,10 @@ function okoskabet_woocommerce_plugin_after_checkout_validation(array $fields): 
 	$shipping_method = $fields['shipping_method'][0] ?? '';
 
 	// The shop's own add-on method only with an earlier order to add to. See
-	// oko_addon_own_method_refusal(). Asked of the rate chosen, not of its id:
-	// WooCommerce has put the posted choice in the session and worked out the
-	// rates before this runs, and a rate id need not be "method:instance".
-	if (oko_shop_takes_additions() && oko_checkout_chose_addon_shipping()) {
-		$answer = oko_addon_in_checkout();
-		if ($answer['order'] === null) {
-			wc_add_notice(oko_addon_own_method_refusal($answer['reason']), 'error');
-		}
+	// oko_addon_own_method_refusal().
+	$refused = oko_addon_own_method_refused();
+	if ($refused !== null) {
+		wc_add_notice($refused, 'error');
 	}
 
 	if ($shipping_method === 'hey_okoskabet_shipping_shed') {

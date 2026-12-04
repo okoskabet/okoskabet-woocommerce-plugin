@@ -21,6 +21,9 @@ use okoskabet_woocommerce_plugin\Integrations\Merchants;
  */
 class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCase
 {
+	/** What the ticked method is refused with when no number is written. */
+	private const ASK_FOR_THE_NUMBER = 'This shipping method is for adding to an order you have already placed. Write that order\'s number in the field for it, or choose another shipping method.';
+
 	/** @var int The shop's "Tillæg til en igangværende ordre", ticked. */
 	private $addon_pickup = 0;
 
@@ -158,8 +161,7 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 
 		$reply = $this->checkout_reply($this->addon_pickup, $number);
 
-		$this->assertStringContainsString('"result":"failure"', $reply);
-		$this->assertStringContainsString(__($said, O_TEXTDOMAIN), $this->messages_in($reply));
+		$this->assert_refused($reply, $said);
 		$this->assertCount($orders_before, wc_get_orders(array('limit' => -1, 'return' => 'ids')), 'No order made.');
 		$this->assertSame(array(), $this->writes, 'Nothing sent to Økoskabet.');
 		$this->assertSame(array(), oko_addition_ids(wc_get_order($parent->get_id())));
@@ -169,7 +171,7 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	public function numbers_that_do_not_count(): array
 	{
 		return array(
-			'no number'      => array('no number', 'This shipping method is for adding to an order you have already placed. Write that order\'s number in the field for it, or choose another shipping method.'),
+			'no number'      => array('no number', self::ASK_FOR_THE_NUMBER),
 			'unknown number' => array('unknown number', 'We cannot find that order number on your email address. Correct the number, or choose another shipping method.'),
 			'too late'       => array('too late', 'That order can no longer take anything more. Choose another shipping method.'),
 		);
@@ -197,8 +199,7 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		$reply = $this->checkout_reply($this->addon_pickup, '', 'gaardmester-tillaeg');
 		remove_all_filters('woocommerce_package_rates', 5);
 
-		$this->assertStringContainsString('"result":"failure"', $reply);
-		$this->assertStringContainsString(__('This shipping method is for adding to an order you have already placed. Write that order\'s number in the field for it, or choose another shipping method.', O_TEXTDOMAIN), $this->messages_in($reply));
+		$this->assert_refused($reply, self::ASK_FOR_THE_NUMBER);
 	}
 
 	/** An order of the customer's that has no delivery of ours is not one to ride along with. */
@@ -210,8 +211,7 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 
 		$reply = $this->checkout_reply($this->addon_pickup, (string) $parent->get_order_number());
 
-		$this->assertStringContainsString('"result":"failure"', $reply);
-		$this->assertStringContainsString(__('That order has no delivery to add this to. Choose another shipping method.', O_TEXTDOMAIN), $this->messages_in($reply));
+		$this->assert_refused($reply, 'That order has no delivery to add this to. Choose another shipping method.');
 	}
 
 	/** Another local pickup, not ticked, with a good number: the shop's own. */
@@ -330,7 +330,7 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		oko_addon_say_if_it_is_too_late();
 		$notice = (string) ob_get_clean();
 
-		$this->assertStringContainsString(esc_html(__('This shipping method is for adding to an order you have already placed. Write that order\'s number in the field for it, or choose another shipping method.', O_TEXTDOMAIN)), $notice);
+		$this->assertStringContainsString(esc_html(__(self::ASK_FOR_THE_NUMBER, O_TEXTDOMAIN)), $notice);
 	}
 
 	// --- Helpers ------------------------------------------------------------
@@ -387,6 +387,13 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		$this->assertSame($instance_id, (int) $lines[0]->get_instance_id());
 
 		return $order;
+	}
+
+	/** The checkout said no, and said why, in the customer's words. */
+	private function assert_refused(string $reply, string $said): void
+	{
+		$this->assertStringContainsString('"result":"failure"', $reply);
+		$this->assertStringContainsString(__($said, O_TEXTDOMAIN), $this->messages_in($reply));
 	}
 
 	/** The notices a refused checkout answered with, as the customer reads them. */
