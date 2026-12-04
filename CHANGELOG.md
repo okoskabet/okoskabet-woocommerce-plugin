@@ -123,7 +123,8 @@ følgeseddel vise holdbarhedsdato og batch. Butikken skriver i pluginets
 indstillinger, hvilket felt der har batchene, og hvad felterne for
 holdbarhedsdato, antal og batchnummer hedder, samt datoens format. Alle
 rækker sendes med varekataloget og på hver ordrelinje, også dem, der ikke er
-flere af. Batchnummer sendes kun fra et felt, butikken har peget på. Uden
+flere af. Rækker med noget tilbage sendes først. Et år skrevet med to cifre
+læses som 20xx, og antal skal være skrevet med tal. Batchnummer sendes kun fra et felt, butikken har peget på. Uden
 opsætning sender pluginet præcis det samme som før. En ændring i batchene
 sender ikke åbne ordrer igen.
 

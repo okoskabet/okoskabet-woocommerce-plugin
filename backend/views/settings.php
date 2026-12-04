@@ -259,7 +259,7 @@ if ( class_exists( '\\okoskabet_woocommerce_plugin\\Integrations\\Merchants' ) )
 			'desc'            => __('The product field that lists your batches, one row per batch, e.g. an ACF repeater. Its best-before dates, quantities and batch numbers go to Økoskabet with your products and with each order line, so the packing slip can show them. Every row is sent, also those with nothing left. Empty: nothing is sent.', O_TEXTDOMAIN),
 			'id'              => '_batch_field',
 			'type'            => 'text',
-			'sanitization_cb' => 'sanitize_key',
+			'sanitization_cb' => 'sanitize_text_field',
 			'attributes'      => array('placeholder' => 'batch_oversigt'),
 		)
 	);
@@ -270,7 +270,7 @@ if ( class_exists( '\\okoskabet_woocommerce_plugin\\Integrations\\Merchants' ) )
 			'desc'            => __('The name of the field in each row that holds the best-before date.', O_TEXTDOMAIN),
 			'id'              => '_batch_date_subfield',
 			'type'            => 'text',
-			'sanitization_cb' => 'sanitize_key',
+			'sanitization_cb' => 'sanitize_text_field',
 			'attributes'      => array('placeholder' => 'holdbarhedsdato'),
 		)
 	);
@@ -292,7 +292,7 @@ if ( class_exists( '\\okoskabet_woocommerce_plugin\\Integrations\\Merchants' ) )
 			'desc'            => __('The name of the field in each row that holds how many you have of the batch. Optional.', O_TEXTDOMAIN),
 			'id'              => '_batch_quantity_subfield',
 			'type'            => 'text',
-			'sanitization_cb' => 'sanitize_key',
+			'sanitization_cb' => 'sanitize_text_field',
 			'attributes'      => array('placeholder' => 'antal_enheder'),
 		)
 	);
@@ -303,7 +303,7 @@ if ( class_exists( '\\okoskabet_woocommerce_plugin\\Integrations\\Merchants' ) )
 			'desc'            => __('The name of the field in each row that holds the batch number. Optional: leave it empty if your batches have no number. The row\'s place in the list is not sent as one.', O_TEXTDOMAIN),
 			'id'              => '_batch_number_subfield',
 			'type'            => 'text',
-			'sanitization_cb' => 'sanitize_key',
+			'sanitization_cb' => 'sanitize_text_field',
 		)
 	);
 
