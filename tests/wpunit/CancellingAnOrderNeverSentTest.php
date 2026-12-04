@@ -1,5 +1,7 @@
 <?php
 
+use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
+
 require_once __DIR__ . '/BooksWithOkoskabet.php';
 
 /**
@@ -89,10 +91,12 @@ class CancellingAnOrderNeverSentTest extends \Codeception\TestCase\WPTestCase
 	/**
 	 * Versions before March 2026 wrote the mark with `update_post_meta()`,
 	 * which on WooCommerce's own order tables puts it beside the order, not
-	 * on it. Such an order was sent, and is asked about too.
+	 * on it. Such an order was sent, and is asked about too. On the posts
+	 * table both are the same place, so this runs on the order tables.
 	 */
 	public function test_an_order_on_own_shipping_marked_by_a_very_old_version_is_still_deleted(): void
 	{
+		update_option(CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, 'yes');
 		$order = $this->an_order_on('flat_rate');
 		update_post_meta($order->get_id(), 'billing_okoskabet_done', true);
 
