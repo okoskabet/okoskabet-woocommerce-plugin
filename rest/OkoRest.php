@@ -1003,22 +1003,20 @@ class OkoRest extends Base
 			return new \WP_Error('wake_and_more', 'A wake is a call of its own', array('status' => 422));
 		}
 
-		switch ($signed['wake']) {
-			case 'web_sale_orders':
-				if (!\oko_wake_web_sale_orders()) {
-					return new \WP_Error('busy', 'Already fetching; ask again shortly', array('status' => 503));
-				}
-				break;
-
-			case 'catalogue':
-				\oko_start_catalogue();
-				break;
-
-			default:
-				return new \WP_Error('unknown_wake', 'Nothing to wake for by that name', array('status' => 422));
+		// Compared strictly: `switch` would let a signed `"wake": true` run
+		// the fetch for commission sales.
+		$wake = $signed['wake'];
+		if ('web_sale_orders' === $wake) {
+			if (!\oko_wake_web_sale_orders()) {
+				return new \WP_Error('busy', 'Already fetching; ask again shortly', array('status' => 503));
+			}
+		} elseif ('catalogue' === $wake) {
+			\oko_start_catalogue();
+		} else {
+			return new \WP_Error('unknown_wake', 'Nothing to wake for by that name', array('status' => 422));
 		}
 
-		return new \WP_REST_Response(array('woke' => $signed['wake']), 200);
+		return new \WP_REST_Response(array('woke' => $wake), 200);
 	}
 
 	public function handle_webhook(\WP_REST_Request $request)
