@@ -27,6 +27,11 @@ _separate_shipping_methods
 _separate_shipping_label
 _addon_shipping_methods
 _address_autocomplete
+_batch_field
+_batch_date_subfield
+_batch_date_format
+_batch_quantity_subfield
+_batch_number_subfield
 _webhook_secret
 _webhook_enabled
 _payment_gateway
