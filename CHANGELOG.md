@@ -104,6 +104,16 @@ Filterets svar afrundes til hele gram. Er det derefter ikke et tal fra 1 til
 med ordrens næste ændring. Er pluginets eget tal over 1.000 kg, får filteret
 0.
 
+= Butikkens egen tillægsmetode kræver en ordre at lægge til =
+
+En fragtmetode, butikken har krydset af under »Fragtmetoder til tillæg til en
+tidligere ordre«, kan ikke længere bruges uden en tidligere ordre at lægge
+varerne på. Mangler ordrenummeret, passer det ikke til kundens mailadresse,
+eller kan ordren ikke tage mere med, afviser kassen bestillingen og siger hvorfor:
+kunden skal rette nummeret eller vælge en anden fragtmetode. Før gik sådan en
+ordre igennem til metodens pris, hos Gaardmester gratis, uden at blive lagt på
+nogen levering. Fragtmetoder, der ikke er krydset af, er uændrede.
+
 ## 1.6.0 - 2026-10-28
 
 Tillægsordrer, adresseforslag og etagefelt i kassen, og pakkeriets rettelser

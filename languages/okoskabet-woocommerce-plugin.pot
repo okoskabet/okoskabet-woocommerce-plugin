@@ -807,9 +807,6 @@ msgid ""
 "its own, with its own delivery."
 msgstr ""
 
-msgid "That order can no longer take anything more, so this is not added to it."
-msgstr ""
-
 msgid ""
 "We cannot find that order number on your email address, so this is not added"
 " to an earlier order."
@@ -2577,4 +2574,16 @@ msgstr ""
 
 #: functions/functions.php
 msgid "Location source"
+msgstr ""
+
+msgid "That order can no longer take anything more. Choose another shipping method."
+msgstr ""
+
+msgid "We cannot find that order number on your email address. Correct the number, or choose another shipping method."
+msgstr ""
+
+msgid "That order has no delivery to add this to. Choose another shipping method."
+msgstr ""
+
+msgid "This shipping method is for adding to an order you have already placed. Write that order's number in the field for it, or choose another shipping method."
 msgstr ""
