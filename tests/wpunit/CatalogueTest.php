@@ -175,6 +175,9 @@ class CatalogueTest extends \Codeception\TestCase\WPTestCase
 	{
 		foreach (array(
 			array('wake' => 'everything', 'timestamp' => time()),
+			// Not the first name it is compared with, loosely equal or not.
+			array('wake' => true, 'timestamp' => time()),
+			array('wake' => array('web_sale_orders'), 'timestamp' => time()),
 			array('wake' => 'catalogue', 'ids' => array(1), 'timestamp' => time()),
 			array('wake' => 'catalogue', 'set_stock' => array(), 'timestamp' => time()),
 		) as $body) {
