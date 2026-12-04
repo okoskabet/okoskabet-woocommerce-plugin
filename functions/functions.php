@@ -2217,7 +2217,7 @@ add_action('woocommerce_review_order_before_shipping', 'oko_addon_say_if_it_is_t
 function oko_addon_say_if_it_is_too_late(): void
 {
 	$answer = oko_addon_in_checkout();
-	if ($answer['order'] !== null || $answer['reason'] === '') {
+	if ($answer['order'] !== null) {
 		return;
 	}
 
@@ -2229,25 +2229,70 @@ function oko_addon_say_if_it_is_too_late(): void
 		return;
 	}
 
-	// "Already sent" is not always true — the order may be cancelled, or past
-	// the day's cutoff — and a shop should not tell a customer something that
-	// is not so. What they need is the same either way: it cannot take more.
-	//
-	// On the shop's own add-on method there is no delivery of its own to
-	// promise: the order goes to the shop on that method, at the shop's price
-	// for it, and nobody sends it anywhere. Only say what is so — it is not
-	// added — and leave what happens next to the shop.
-	if (oko_checkout_chose_addon_shipping()) {
-		$message = $answer['reason'] === 'too_late'
-			? __('That order can no longer take anything more, so this is not added to it.', O_TEXTDOMAIN)
-			: __('We cannot find that order number on your email address, so this is not added to an earlier order.', O_TEXTDOMAIN);
-	} else {
+	// On the shop's own add-on method the checkout will not go through, so
+	// say what is missing before the customer presses the button — no
+	// number included.
+	$message = oko_addon_own_method_refused();
+	if ($message === null) {
+		if ($answer['reason'] === '') {
+			return;
+		}
+
+		// "Already sent" is not always true — the order may be cancelled, or
+		// past the day's cutoff — and a shop should not tell a customer
+		// something that is not so. What they need is the same either way: it
+		// cannot take more.
 		$message = $answer['reason'] === 'too_late'
 			? __('That order can no longer take anything more. This is ordered on its own, with its own delivery.', O_TEXTDOMAIN)
 			: __('We cannot find that order number on your email address. This is ordered on its own, with its own delivery.', O_TEXTDOMAIN);
 	}
 
 	echo '<tr class="okoskabet-addon-notice"><td colspan="2">' . esc_html($message) . '</td></tr>';
+}
+
+/**
+ * Why this checkout may not go through on the shop's own add-on method, or
+ * null when it may.
+ *
+ * One answer for the notice above the freight and for the refusal when the
+ * order is placed, so the two cannot disagree. Asked of the rate chosen, not of
+ * its id: a rate id need not be "method:instance", and WooCommerce has put the
+ * posted choice in the session and worked out the rates before it validates.
+ */
+function oko_addon_own_method_refused(): ?string
+{
+	if (! oko_shop_takes_additions() || ! oko_checkout_chose_addon_shipping()) {
+		return null;
+	}
+
+	$answer = oko_addon_in_checkout();
+
+	return $answer['order'] === null ? oko_addon_own_method_refusal($answer['reason']) : null;
+}
+
+/**
+ * Why the shop's own add-on method cannot be used, as the customer is told.
+ *
+ * That method costs the shop's price for an add-on — Gaardmester's is 0 kr. —
+ * because the goods go in a box already paid for. Without an earlier order
+ * that can still take them, it was free freight for an order nobody delivers:
+ * Gaardmester's order 92264 of 3 December 2026 came through that way with no
+ * number at all.
+ *
+ * @param string $reason As oko_addon_parent_order() gives it.
+ */
+function oko_addon_own_method_refusal(string $reason): string
+{
+	switch ($reason) {
+		case 'too_late':
+			return __('That order can no longer take anything more. Choose another shipping method.', O_TEXTDOMAIN);
+		case 'unknown':
+			return __('We cannot find that order number on your email address. Correct the number, or choose another shipping method.', O_TEXTDOMAIN);
+		case 'not_a_delivery':
+			return __('That order has no delivery to add this to. Choose another shipping method.', O_TEXTDOMAIN);
+		default:
+			return __('This shipping method is for adding to an order you have already placed. Write that order\'s number in the field for it, or choose another shipping method.', O_TEXTDOMAIN);
+	}
 }
 
 add_action('woocommerce_checkout_create_order', 'oko_addon_inherits_the_delivery', 25, 2);
@@ -6722,6 +6767,13 @@ add_action('woocommerce_after_checkout_validation', 'okoskabet_woocommerce_plugi
 function okoskabet_woocommerce_plugin_after_checkout_validation(array $fields): void
 {
 	$shipping_method = $fields['shipping_method'][0] ?? '';
+
+	// The shop's own add-on method only with an earlier order to add to. See
+	// oko_addon_own_method_refusal().
+	$refused = oko_addon_own_method_refused();
+	if ($refused !== null) {
+		wc_add_notice($refused, 'error');
+	}
 
 	if ($shipping_method === 'hey_okoskabet_shipping_shed') {
 		if (empty($fields['billing_okoskabet_shed_id']) || empty($fields['billing_okoskabet_delivery_date'])) {

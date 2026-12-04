@@ -13,13 +13,17 @@ use okoskabet_woocommerce_plugin\Integrations\Merchants;
  * moves the order on to processing, so what reaches Økoskabet is what the
  * shop would see.
  *
- * Every case but the first must leave Økoskabet untouched: an order the shop
- * carries on its own 0 kr. method that is not linked to a delivery is the
- * shop's, and sending it would put it in the packing room as a delivery
- * nobody paid for.
+ * Every case but the first must leave Økoskabet untouched. On the ticked
+ * method an order that cannot be linked to a delivery is refused at the
+ * checkout: the method is the shop's price for riding along (0 kr. at
+ * Gaardmester), and without an order to ride along with it was free freight
+ * for an order nobody delivers — Gaardmester's 92264 of 3 December 2026.
  */
 class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCase
 {
+	/** What the ticked method is refused with when no number is written. */
+	private const ASK_FOR_THE_NUMBER = 'This shipping method is for adding to an order you have already placed. Write that order\'s number in the field for it, or choose another shipping method.';
+
 	/** @var int The shop's "Tillæg til en igangværende ordre", ticked. */
 	private $addon_pickup = 0;
 
@@ -135,12 +139,12 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	}
 
 	/**
-	 * The ticked method, but nothing that links it: an ordinary order of the
-	 * shop's, never sent to Økoskabet.
+	 * The ticked method, but nothing that links it: the checkout refuses it,
+	 * says why, and no order is made.
 	 *
 	 * @dataProvider numbers_that_do_not_count
 	 */
-	public function test_the_ticked_method_without_a_number_that_counts_is_the_shops_own(string $case): void
+	public function test_the_ticked_method_without_a_number_that_counts_is_refused(string $case, string $said): void
 	{
 		$parent = $this->a_booked_order($case === 'too late' ? '-1 day' : '+5 days');
 		$number = array(
@@ -153,20 +157,61 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 			oko_addon_parent_order($number, 'kunde@example.com')['reason'],
 			'Refused for the reason this case is about.'
 		);
+		$orders_before = count(wc_get_orders(array('limit' => -1, 'return' => 'ids')));
 
-		$order = $this->checkout_posting($this->addon_pickup, $number);
+		$reply = $this->checkout_reply($this->addon_pickup, $number);
 
-		$this->assert_the_shops_own($order, $parent);
+		$this->assert_refused($reply, $said);
+		$this->assertCount($orders_before, wc_get_orders(array('limit' => -1, 'return' => 'ids')), 'No order made.');
+		$this->assertSame(array(), $this->writes, 'Nothing sent to Økoskabet.');
+		$this->assertSame(array(), oko_addition_ids(wc_get_order($parent->get_id())));
 	}
 
-	/** @return array<string,array{string}> */
+	/** @return array<string,array{string,string}> */
 	public function numbers_that_do_not_count(): array
 	{
 		return array(
-			'no number'      => array('no number'),
-			'unknown number' => array('unknown number'),
-			'too late'       => array('too late'),
+			'no number'      => array('no number', self::ASK_FOR_THE_NUMBER),
+			'unknown number' => array('unknown number', 'We cannot find that order number on your email address. Correct the number, or choose another shipping method.'),
+			'too late'       => array('too late', 'That order can no longer take anything more. Choose another shipping method.'),
 		);
+	}
+
+	/**
+	 * Known by the rate chosen, not by the shape of its id: a shipping plugin
+	 * may call its rates something other than "method:instance".
+	 */
+	public function test_the_ticked_method_under_another_rate_id_is_refused_too(): void
+	{
+		$addon = $this->addon_pickup;
+		add_filter('woocommerce_package_rates', static function ($rates) use ($addon) {
+			$renamed = array();
+			foreach ($rates as $id => $rate) {
+				if ($rate->get_instance_id() === $addon) {
+					$rate->set_id('gaardmester-tillaeg');
+					$id = 'gaardmester-tillaeg';
+				}
+				$renamed[$id] = $rate;
+			}
+			return $renamed;
+		}, 5);
+
+		$reply = $this->checkout_reply($this->addon_pickup, '', 'gaardmester-tillaeg');
+		remove_all_filters('woocommerce_package_rates', 5);
+
+		$this->assert_refused($reply, self::ASK_FOR_THE_NUMBER);
+	}
+
+	/** An order of the customer's that has no delivery of ours is not one to ride along with. */
+	public function test_the_ticked_method_on_an_order_without_a_delivery_is_refused(): void
+	{
+		$parent = $this->a_booked_order('+5 days');
+		$parent->delete_meta_data('_billing_okoskabet_delivery_date');
+		$parent->save();
+
+		$reply = $this->checkout_reply($this->addon_pickup, (string) $parent->get_order_number());
+
+		$this->assert_refused($reply, 'That order has no delivery to add this to. Choose another shipping method.');
 	}
 
 	/** Another local pickup, not ticked, with a good number: the shop's own. */
@@ -225,9 +270,9 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	// --- What the checkout says -------------------------------------------
 
 	/**
-	 * On the ticked method a refused number does not promise a delivery of
-	 * its own: there is none, the order goes to the shop on its 0 kr. method.
-	 * The checkout says only that it is not added.
+	 * On the ticked method the checkout says, before the button is pressed,
+	 * what it will refuse: not a delivery of its own, which it will not get,
+	 * but what is missing and that another method will do.
 	 *
 	 * @dataProvider refusals
 	 */
@@ -261,15 +306,31 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		return array(
 			'unknown number' => array(
 				'unknown number',
-				'We cannot find that order number on your email address, so this is not added to an earlier order.',
+				'We cannot find that order number on your email address. Correct the number, or choose another shipping method.',
 				'We cannot find that order number on your email address. This is ordered on its own, with its own delivery.',
 			),
 			'too late'       => array(
 				'too late',
-				'That order can no longer take anything more, so this is not added to it.',
+				'That order can no longer take anything more. Choose another shipping method.',
 				'That order can no longer take anything more. This is ordered on its own, with its own delivery.',
 			),
 		);
+	}
+
+	/** On the ticked method with no number yet, the checkout says what the method is for. */
+	public function test_on_the_ticked_method_without_a_number_the_checkout_asks_for_one(): void
+	{
+		$this->a_basket();
+		WC()->session->set('chosen_shipping_methods', array('local_pickup:' . $this->addon_pickup));
+		$_POST['billing_order_id'] = '';
+		$_POST['billing_email']    = 'kunde@example.com';
+		WC()->cart->calculate_totals();
+
+		ob_start();
+		oko_addon_say_if_it_is_too_late();
+		$notice = (string) ob_get_clean();
+
+		$this->assertStringContainsString(esc_html(__(self::ASK_FOR_THE_NUMBER, O_TEXTDOMAIN)), $notice);
 	}
 
 	// --- Helpers ------------------------------------------------------------
@@ -316,8 +377,36 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	/** Post a checkout with one of the local pickups chosen, and return the order. */
 	private function checkout_posting(int $instance_id, string $number): \WC_Order
 	{
+		$reply = $this->checkout_reply($instance_id, $number);
+
+		$this->assertSame(1, preg_match('/"order_id":(\d+)/', $reply, $match), 'The checkout made an order: ' . $reply);
+
+		$order = wc_get_order((int) $match[1]);
+		$lines = array_values($order->get_shipping_methods());
+		$this->assertSame('local_pickup', $lines[0]->get_method_id(), 'The pickup the form chose.');
+		$this->assertSame($instance_id, (int) $lines[0]->get_instance_id());
+
+		return $order;
+	}
+
+	/** The checkout said no, and said why, in the customer's words. */
+	private function assert_refused(string $reply, string $said): void
+	{
+		$this->assertStringContainsString('"result":"failure"', $reply);
+		$this->assertStringContainsString(__($said, O_TEXTDOMAIN), $this->messages_in($reply));
+	}
+
+	/** The notices a refused checkout answered with, as the customer reads them. */
+	private function messages_in(string $reply): string
+	{
+		return html_entity_decode(wp_strip_all_tags((string) (json_decode($reply, true)['messages'] ?? '')), ENT_QUOTES);
+	}
+
+	/** Post a checkout with one of the local pickups chosen, and return what it answered. */
+	private function checkout_reply(int $instance_id, string $number, ?string $rate_id = null): string
+	{
 		$this->a_basket();
-		$rate_id = 'local_pickup:' . $instance_id;
+		$rate_id = $rate_id ?? 'local_pickup:' . $instance_id;
 		WC()->session->set('chosen_shipping_methods', array($rate_id));
 
 		$form = array(
@@ -348,16 +437,9 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 			// wp_send_json() at the end of a checkout.
 		}
 		$reply = (string) ob_get_clean();
-
-		$this->assertSame(1, preg_match('/"order_id":(\d+)/', $reply, $match), 'The checkout made an order: ' . $reply);
 		wc_clear_notices();
 
-		$order = wc_get_order((int) $match[1]);
-		$lines = array_values($order->get_shipping_methods());
-		$this->assertSame('local_pickup', $lines[0]->get_method_id(), 'The pickup the form chose.');
-		$this->assertSame($instance_id, (int) $lines[0]->get_instance_id());
-
-		return $order;
+		return $reply;
 	}
 
 	private function a_basket(): void
