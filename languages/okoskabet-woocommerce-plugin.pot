@@ -2577,3 +2577,32 @@ msgstr ""
 
 msgid "This shipping method is for adding to an order you have already placed. Write that order's number in the field for it, or choose another shipping method."
 msgstr ""
+
+msgid "the subscription's first order could not be found"
+msgstr ""
+
+#. translators: %s: the first order's number.
+#, php-format
+msgid "the first order %s has no delivery date to take the weekday from"
+msgstr ""
+
+msgid "a collection from the shop is not dated automatically"
+msgstr ""
+
+msgid "Økoskabet could not be asked for delivery days"
+msgstr ""
+
+#. translators: 1: weekday, 2: the first order's number, 3: shed id or postcode.
+#, php-format
+msgid "no %1$s (the weekday of the first order %2$s) is open for delivery to %3$s"
+msgstr ""
+
+#. translators: 1: delivery date, 2: weekday, 3: the first order's number.
+#, php-format
+msgid "Subscription renewal: delivery date set to %1$s, a %2$s like the first order %3$s"
+msgstr ""
+
+#. translators: %s: why no date could be found.
+#, php-format
+msgid "Subscription renewal sent to Økoskabet without a delivery date: %s. Økoskabet dates it by hand."
+msgstr ""

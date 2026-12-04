@@ -4885,7 +4885,9 @@ function oko_shipment_payload(\WC_Order $order, array $merchant): ?array
 	// Only the checkout writes the date, so an order that reaches this without
 	// one was not born in the checkout — a renewal, an import, an order typed
 	// in the admin. The checkout itself refuses to submit a home delivery with
-	// no date unless the postcode has no delivery days at all.
+	// no date unless the postcode has no delivery days at all. A subscription
+	// renewal is given a date before it gets here when one can be found (see
+	// oko_date_renewal_before_sending()); this is where it ends up when not.
 	//
 	// An order with no method of ours is a different matter: the shop's own
 	// couriers carry those, and sending them would fill the packing room's
@@ -5219,6 +5221,15 @@ function hey_after_order_placed(int $order_id, string $old_status, string $new_s
 			}
 			oko_send_addition_to_its_order($order, $parent_id, $merchant);
 			return;
+		}
+
+		// A subscription renewal is made with nobody in the checkout to pick a
+		// date. It is given the weekday and shed of the subscription's first
+		// order here, before the shipment is built, or a note saying why not;
+		// see functions/subscription-renewals.php. Only ours: a renewal the
+		// shop's own courier carries is none of Økoskabet's business.
+		if (oko_order_is_ours($order)) {
+			oko_date_renewal_before_sending($order, $merchant);
 		}
 
 		$data = oko_shipment_payload($order, $merchant);
