@@ -1962,10 +1962,6 @@ msgstr "Navnet på feltet i hver række, der har batchnummeret. Valgfrit: lad de
 msgid "the subscription's first order could not be found"
 msgstr "abonnementets første ordre kunne ikke findes"
 
-#. translators: %s: the first order's number.
-#, php-format
-msgid "the first order %s has no delivery date to take the weekday from"
-msgstr "første ordre %s har ingen leveringsdato at tage ugedagen fra"
 
 msgid "a collection from the shop is not dated automatically"
 msgstr "afhentning i butikken dateres ikke automatisk"
@@ -1973,15 +1969,7 @@ msgstr "afhentning i butikken dateres ikke automatisk"
 msgid "Økoskabet could not be asked for delivery days"
 msgstr "Økoskabet kunne ikke spørges om leveringsdage"
 
-#. translators: 1: weekday, 2: the first order's number, 3: shed id or postcode.
-#, php-format
-msgid "no %1$s (the weekday of the first order %2$s) is open for delivery to %3$s"
-msgstr "ingen %1$s (ugedagen for første ordre %2$s) er åben for levering til %3$s"
 
-#. translators: 1: delivery date, 2: weekday, 3: the first order's number.
-#, php-format
-msgid "Subscription renewal: delivery date set to %1$s, a %2$s like the first order %3$s"
-msgstr "Abonnementsfornyelse: leveringsdato sat til %1$s, en %2$s ligesom første ordre %3$s"
 
 #. translators: %s: why no date could be found.
 #, php-format
@@ -1995,3 +1983,21 @@ msgstr "der er intet skab at levere den til"
 #, php-format
 msgid "shed %1$s is not among the sheds offered for postcode %2$s"
 msgstr "skab %1$s er ikke blandt de skabe, der tilbydes for postnummer %2$s"
+
+msgid "neither the subscription nor its first order has a delivery date to take the weekday from"
+msgstr "hverken abonnementet eller dets første ordre har en leveringsdato at tage ugedagen fra"
+
+#. translators: %s: the error.
+#, php-format
+msgid "the delivery date could not be worked out (%s)"
+msgstr "leveringsdatoen kunne ikke findes (%s)"
+
+#. translators: 1: weekday, 2: shed id or postcode.
+#, php-format
+msgid "no %1$s (the subscription's delivery day) is open for delivery to %2$s"
+msgstr "ingen %1$s (abonnementets leveringsdag) er åben for levering til %2$s"
+
+#. translators: 1: delivery date, 2: weekday.
+#, php-format
+msgid "Subscription renewal: delivery date set to %1$s, a %2$s, the subscription's delivery day"
+msgstr "Abonnementsfornyelse: leveringsdato sat til %1$s, en %2$s, abonnementets leveringsdag"
