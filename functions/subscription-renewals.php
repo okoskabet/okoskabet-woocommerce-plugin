@@ -42,6 +42,9 @@
  */
 const OKO_RENEWAL_DATED_FOR_META = '_okoskabet_renewal_dated_for';
 
+/** Meta holding the id of the renewal the "sent without a date" note is on; same trick. */
+const OKO_RENEWAL_UNDATED_FOR_META = '_okoskabet_renewal_undated_for';
+
 /**
  * The subscription's first order, when this order is a renewal.
  *
@@ -103,7 +106,7 @@ function oko_date_renewal_before_sending(\WC_Order $order, array $merchant): voi
 	oko_date_a_renewal(
 		$order,
 		$first,
-		static function (\WC_Order $renewal, string $shed_id) use ($merchant): ?array {
+		static function (\WC_Order $renewal, string $shed_id) use ($merchant) {
 			return oko_renewal_offered_dates($renewal, $shed_id, $merchant);
 		}
 	);
@@ -117,10 +120,11 @@ function oko_date_renewal_before_sending(\WC_Order $order, array $merchant): voi
  *
  * @param \WC_Order                                      $order         The renewal.
  * @param \WC_Order|false|null                           $first         As oko_subscription_first_order() answers.
- * @param callable(\WC_Order,string):(string[]|null)     $offered_dates The days the checkout would offer this
- *                                                                      order: for the shed named, or for its
- *                                                                      address when the shed is ''. Null when
- *                                                                      Økoskabet could not be asked.
+ * @param callable(\WC_Order,string):(string[]|false|null) $offered_dates The days the checkout would offer this
+ *                                                      order: for the shed named, or for its address when
+ *                                                      the shed is ''. False when the shed is not among
+ *                                                      those offered for the address; null when Økoskabet
+ *                                                      could not be asked.
  * @param string|null                                    $today         Y-m-d; today in the shop's timezone when null.
  */
 function oko_date_a_renewal(\WC_Order $order, $first, callable $offered_dates, ?string $today = null): void
@@ -129,21 +133,32 @@ function oko_date_a_renewal(\WC_Order $order, $first, callable $offered_dates, ?
 		return;
 	}
 
-	// Already dated by us: an edit or a resend after a failure must not move
-	// the delivery the customer has been told about.
-	$dated_for = $order->get_meta(OKO_RENEWAL_DATED_FOR_META, true);
-	if (is_numeric($dated_for) && (int) $dated_for === $order->get_id()) {
-		return;
-	}
+	$today      = $today ?? (new \DateTimeImmutable('today', wp_timezone()))->format('Y-m-d');
+	$first_date = $first instanceof \WC_Order
+		? oko_renewal_date((string) $first->get_meta('_billing_okoskabet_delivery_date', true))
+		: null;
 
-	$today = $today ?? (new \DateTimeImmutable('today', wp_timezone()))->format('Y-m-d');
+	// A date that is still to come is left alone when it is not a copy: one we
+	// gave this very renewal (a resend after a failure must not move a delivery
+	// the customer has been told about), or one somebody set by hand. A copy is
+	// the first order's date, so it is never after it; with no first-order date
+	// to hold it against, a date still to come can only have been put there.
+	// A date already gone is no use whoever wrote it.
+	$current = oko_renewal_date((string) $order->get_meta('_billing_okoskabet_delivery_date', true));
+	$current = $current !== null ? $current->format('Y-m-d') : '';
+	if ($current !== '' && $current >= $today) {
+		$dated_for = $order->get_meta(OKO_RENEWAL_DATED_FOR_META, true);
+		$ours      = is_numeric($dated_for) && (int) $dated_for === $order->get_id();
+		if ($ours || $first_date === null || $current > $first_date->format('Y-m-d')) {
+			return;
+		}
+	}
 
 	if (! $first instanceof \WC_Order) {
 		oko_renewal_goes_without_date($order, __('the subscription\'s first order could not be found', O_TEXTDOMAIN));
 		return;
 	}
 
-	$first_date = oko_renewal_date((string) $first->get_meta('_billing_okoskabet_delivery_date', true));
 	if ($first_date === null) {
 		oko_renewal_goes_without_date($order, sprintf(
 			/* translators: %s: the first order's number. */
@@ -153,26 +168,42 @@ function oko_date_a_renewal(\WC_Order $order, $first, callable $offered_dates, ?
 		return;
 	}
 
-	// A date somebody gave this renewal on purpose is left alone. A copied one
-	// is the first order's date, so it is never after it; and a date already
-	// gone is no use whoever wrote it.
-	$current = oko_renewal_date((string) $order->get_meta('_billing_okoskabet_delivery_date', true));
-	$current = $current !== null ? $current->format('Y-m-d') : '';
-	if ($current !== '' && $current >= $today && $current > $first_date->format('Y-m-d')) {
-		return;
-	}
-
-	if (oko_renewal_is_collection($order)) {
+	if (oko_renewal_has_method($order, 'hey_okoskabet_shipping_store_pickup')) {
 		oko_renewal_goes_without_date($order, __('a collection from the shop is not dated automatically', O_TEXTDOMAIN));
 		return;
 	}
 
-	$shed_id = trim((string) $first->get_meta('_billing_okoskabet_shed_id', true));
+	// The shed follows the renewal's own shipping line, which is the
+	// subscription's: a customer who has moved the subscription to home
+	// delivery gets home delivery, not the first order's shed. A shed
+	// renewal goes to the first order's shed, or to its own if the first
+	// order had none.
+	$is_shed = oko_renewal_has_method($order, 'hey_okoskabet_shipping_shed');
+	$copied  = trim((string) $order->get_meta('_billing_okoskabet_shed_id', true));
+	$shed_id = '';
+	if ($is_shed) {
+		$shed_id = trim((string) $first->get_meta('_billing_okoskabet_shed_id', true));
+		$shed_id = $shed_id !== '' ? $shed_id : $copied;
+		if ($shed_id === '') {
+			oko_renewal_goes_without_date($order, __('there is no shed to deliver it to', O_TEXTDOMAIN));
+			return;
+		}
+	}
+
 	$weekday = (int) $first_date->format('w');
 
 	$dates = $offered_dates($order, $shed_id);
 	if ($dates === null) {
 		oko_renewal_goes_without_date($order, __('Økoskabet could not be asked for delivery days', O_TEXTDOMAIN));
+		return;
+	}
+	if ($dates === false) {
+		oko_renewal_goes_without_date($order, sprintf(
+			/* translators: 1: shed id, 2: postcode. */
+			__('shed %1$s is not among the sheds offered for postcode %2$s', O_TEXTDOMAIN),
+			$shed_id,
+			oko_renewal_postcode($order)
+		));
 		return;
 	}
 
@@ -189,8 +220,12 @@ function oko_date_a_renewal(\WC_Order $order, $first, callable $offered_dates, ?
 	}
 
 	$order->update_meta_data('_billing_okoskabet_delivery_date', $date);
-	if ($shed_id !== '') {
+	if ($is_shed) {
 		$order->update_meta_data('_billing_okoskabet_shed_id', $shed_id);
+	} elseif ($copied !== '') {
+		// A shed copied onto a home delivery would send it to the shed: the
+		// shipment reads any shed on the order as the place to deliver to.
+		$order->delete_meta_data('_billing_okoskabet_shed_id');
 	}
 	$order->update_meta_data(OKO_RENEWAL_DATED_FOR_META, (string) $order->get_id());
 	$order->add_order_note(sprintf(
@@ -243,9 +278,10 @@ function oko_renewal_first_date_on_weekday(array $dates, int $weekday, string $t
  * in that list has no days.
  *
  * @param array<string,mixed> $merchant
- * @return string[]|null Null when Økoskabet could not be asked.
+ * @return string[]|false|null False when the shed is not in the list; null when
+ *                             Økoskabet could not be asked.
  */
-function oko_renewal_offered_dates(\WC_Order $order, string $shed_id, array $merchant): ?array
+function oko_renewal_offered_dates(\WC_Order $order, string $shed_id, array $merchant)
 {
 	$postcode = oko_renewal_postcode($order);
 	if ($postcode === '' || ! class_exists('\\okoskabet_woocommerce_plugin\\Rest\\OkoRest')) {
@@ -292,7 +328,7 @@ function oko_renewal_offered_dates(\WC_Order $order, string $shed_id, array $mer
 		}
 	}
 
-	return array();
+	return false;
 }
 
 /**
@@ -305,19 +341,26 @@ function oko_renewal_offered_dates(\WC_Order $order, string $shed_id, array $mer
 function oko_renewal_goes_without_date(\WC_Order $order, string $why): void
 {
 	$order->delete_meta_data('_billing_okoskabet_delivery_date');
-	$order->add_order_note(sprintf(
-		/* translators: %s: why no date could be found. */
-		__('Subscription renewal sent to Økoskabet without a delivery date: %s. Økoskabet dates it by hand.', O_TEXTDOMAIN),
-		$why
-	));
+
+	// Said once. A renewal whose sending failed is sent again, and the same
+	// reason a second and third time is noise in the order's history.
+	$noted = $order->get_meta(OKO_RENEWAL_UNDATED_FOR_META, true);
+	if (! is_numeric($noted) || (int) $noted !== $order->get_id()) {
+		$order->update_meta_data(OKO_RENEWAL_UNDATED_FOR_META, (string) $order->get_id());
+		$order->add_order_note(sprintf(
+			/* translators: %s: why no date could be found. */
+			__('Subscription renewal sent to Økoskabet without a delivery date: %s. Økoskabet dates it by hand.', O_TEXTDOMAIN),
+			$why
+		));
+	}
 	$order->save();
 }
 
-/** Whether the renewal is collected from the shop rather than delivered. */
-function oko_renewal_is_collection(\WC_Order $order): bool
+/** Whether the renewal's shipping line is this method of ours. */
+function oko_renewal_has_method(\WC_Order $order, string $method_id): bool
 {
 	foreach ($order->get_shipping_methods() as $method) {
-		if ($method->get_method_id() === 'hey_okoskabet_shipping_store_pickup') {
+		if ($method->get_method_id() === $method_id) {
 			return true;
 		}
 	}

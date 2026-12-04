@@ -1947,3 +1947,11 @@ msgstr "Abonnementsfornyelse: leveringsdato sat til %1$s, en %2$s ligesom først
 #, php-format
 msgid "Subscription renewal sent to Økoskabet without a delivery date: %s. Økoskabet dates it by hand."
 msgstr "Abonnementsfornyelse sendt til Økoskabet uden leveringsdato: %s. Økoskabet daterer den i hånden."
+
+msgid "there is no shed to deliver it to"
+msgstr "der er intet skab at levere den til"
+
+#. translators: 1: shed id, 2: postcode.
+#, php-format
+msgid "shed %1$s is not among the sheds offered for postcode %2$s"
+msgstr "skab %1$s er ikke blandt de skabe, der tilbydes for postnummer %2$s"

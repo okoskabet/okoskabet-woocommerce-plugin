@@ -76,6 +76,20 @@ class SubscriptionRenewalDateTest extends \Codeception\TestCase\WPTestCase
 		$this->assertStringContainsString('/api/v1/home_delivery', $this->asked[0] ?? '');
 	}
 
+	/** A subscription moved to home delivery goes home, though the first order went to a shed. */
+	public function test_a_renewal_moved_to_home_delivery_is_not_sent_to_the_first_orders_shed(): void
+	{
+		$first   = $this->order('hey_okoskabet_shipping_shed', $this->a_past_thursday(), '7');
+		$renewal = $this->renewal_of($first, 'hey_okoskabet_shipping_home');
+
+		$this->send($renewal);
+
+		$this->assertCount(1, $this->sent);
+		$this->assertArrayNotHasKey('reservation', $this->sent[0]);
+		$this->assertSame('8620', $this->sent[0]['home_delivery']['postal_code'] ?? null);
+		$this->assertSame($this->first_offered_thursday(), $this->sent[0]['delivery_date'] ?? null);
+	}
+
 	/** Never dropped: sent without a date, and the order says why. */
 	public function test_a_shed_closed_on_that_weekday_sends_it_without_a_date_and_says_so(): void
 	{
