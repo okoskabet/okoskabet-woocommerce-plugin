@@ -68,30 +68,55 @@ function oko_engine_subscriptions_on(): bool
 	return ! empty(o_get_settings()[OKO_ENGINE_SUBSCRIPTIONS_SETTING]);
 }
 
-/** Does the default account point at Økoskabet's staging? */
-function oko_engine_is_staging(?array $merchant = null): bool
+/**
+ * The account a product is sold under, as the checkout will route it.
+ *
+ * The same routing the order is sent with (oko_merchant_for_order()), so
+ * the rhythms, the discount and staging are the account's that the
+ * subscription is created under, not the default's.
+ */
+function oko_engine_product_merchant(int $product_id): array
 {
-	$merchant = $merchant ?? o_get_merchant();
+	$resolved = \okoskabet_woocommerce_plugin\Integrations\Merchant_Router::resolve_for_product($product_id);
 
-	return ! empty($merchant['staging']);
+	return is_array($resolved['merchant'] ?? null) ? $resolved['merchant'] : o_get_merchant();
+}
+
+/** The account the cart is sent under. */
+function oko_engine_cart_merchant(): array
+{
+	$resolved = \okoskabet_woocommerce_plugin\Integrations\Merchant_Router::resolve_for_cart();
+
+	return is_array($resolved['merchant'] ?? null) ? $resolved['merchant'] : o_get_merchant();
 }
 
 /**
- * Can the checkout save a card the engine can charge?
+ * Must a subscription under this account have a saved card?
  *
- * Frisbii Pay's card gateway, enabled. Against staging a subscription is
- * created without a card, so there it does not matter.
+ * Against production, yes: the engine charges it for every delivery after
+ * the first. Against staging a subscription is created without one, so the
+ * plan can be seen before the shop's Frisbii keys are in.
  */
-function oko_engine_can_save_card(): bool
+function oko_engine_requires_card(array $merchant): bool
 {
-	if (oko_engine_is_staging()) {
+	return empty($merchant['staging']);
+}
+
+/**
+ * Can the checkout save a card the engine can charge, where one is needed?
+ *
+ * Frisbii Pay's card gateway, enabled — read from its saved settings, which
+ * WooCommerce autoloads, rather than by building every gateway.
+ */
+function oko_engine_can_save_card(array $merchant): bool
+{
+	if (! oko_engine_requires_card($merchant)) {
 		return true;
 	}
 
-	$gateways = function_exists('WC') && WC()->payment_gateways() ? WC()->payment_gateways()->payment_gateways() : array();
-	$card     = $gateways[OKO_ENGINE_CARD_GATEWAY] ?? null;
+	$settings = get_option('woocommerce_' . OKO_ENGINE_CARD_GATEWAY . '_settings');
 
-	return $card instanceof \WC_Payment_Gateway && $card->enabled === 'yes';
+	return is_array($settings) && ($settings['enabled'] ?? '') === 'yes';
 }
 
 /**
@@ -103,60 +128,65 @@ function oko_engine_can_save_card(): bool
  * @param array<string,mixed>|null $body     Sent as JSON.
  * @return array{status:int, body:array<mixed>, error:string}
  */
-function oko_engine_request(array $merchant, string $method, string $path, ?array $body = null): array
+function oko_engine_request(array $merchant, string $method, string $path, ?array $body = null, int $timeout = 20): array
 {
 	if (empty($merchant['api_key'])) {
 		return array('status' => 0, 'body' => array(), 'error' => 'no_api_key');
 	}
 
-	$response = oko_api_request($merchant, $method, $path, $body === null ? null : (string) wp_json_encode($body), 20);
+	$response = oko_api_request($merchant, $method, $path, $body === null ? null : (string) wp_json_encode($body), $timeout);
 	if (is_wp_error($response)) {
 		return array('status' => 0, 'body' => array(), 'error' => 'no_answer');
 	}
 
 	$status  = (int) wp_remote_retrieve_response_code($response);
 	$decoded = json_decode((string) wp_remote_retrieve_body($response), true);
+	$body    = is_array($decoded) ? $decoded : array();
+	$error   = is_string($body['error'] ?? null) ? $body['error'] : 'http_' . $status;
 
-	return array(
-		'status' => $status,
-		'body'   => is_array($decoded) ? $decoded : array(),
-		'error'  => $status >= 300 ? (string) (is_array($decoded) && isset($decoded['error']) && is_string($decoded['error']) ? $decoded['error'] : 'http_' . $status) : '',
-	);
+	return array('status' => $status, 'body' => $body, 'error' => $status >= 300 ? $error : '');
 }
 
 /**
  * What the shop offers: the rhythms by value, the discount in percent.
  *
- * Asked of Økoskabet and kept an hour; a failed answer is kept five minutes,
- * so a checkout is not slowed by asking again on every page. No rhythms means
- * no subscription can be bought.
+ * Asked of Økoskabet and kept an hour. It is asked while a visitor waits, so
+ * briefly, and when Økoskabet does not answer, the last offer it gave stands
+ * for five minutes before it is asked again. No rhythms means no
+ * subscription can be bought.
  *
  * @return array{rhythms:array<string,string>, discount:int, types:string[]}
  */
-function oko_engine_offer(?array $merchant = null): array
+function oko_engine_offer(array $merchant): array
 {
-	$merchant = $merchant ?? o_get_merchant();
-	$key      = 'oko_engine_offer_' . md5((string) ($merchant['id'] ?? '') . '|' . (string) ($merchant['api_key'] ?? ''));
-	$cached   = get_transient($key);
+	$key    = 'oko_engine_offer_' . md5((string) ($merchant['id'] ?? '') . '|' . (string) ($merchant['api_key'] ?? ''));
+	$cached = get_transient($key);
 	if (is_array($cached) && isset($cached['rhythms'], $cached['discount'], $cached['types'])) {
 		return $cached;
 	}
 
 	$offer    = array('rhythms' => array(), 'discount' => 0, 'types' => array());
-	$response = oko_engine_request($merchant, 'GET', '/api/v1/subscriptions/offer');
-	if ($response['status'] === 200) {
-		foreach ((array) ($response['body']['rhythms'] ?? array()) as $rhythm) {
-			$value = is_array($rhythm) ? (string) ($rhythm['value'] ?? '') : '';
-			$label = oko_engine_rhythm_label($value);
-			if ($label !== '') {
-				$offer['rhythms'][$value] = $label;
-			}
-		}
-		$offer['discount'] = max(0, min(100, (int) ($response['body']['discount_percent'] ?? 0)));
-		$offer['types']    = array_values(array_filter(array_map('strval', (array) ($response['body']['delivery_types'] ?? array()))));
+	$response = oko_engine_request($merchant, 'GET', '/api/v1/subscriptions/offer', null, 5);
+	if ($response['status'] !== 200) {
+		$last = get_option($key . '_last');
+		$last = is_array($last) && isset($last['rhythms'], $last['discount'], $last['types']) ? $last : $offer;
+		set_transient($key, $last, 5 * MINUTE_IN_SECONDS);
+
+		return $last;
 	}
 
-	set_transient($key, $offer, $offer['rhythms'] ? HOUR_IN_SECONDS : 5 * MINUTE_IN_SECONDS);
+	foreach ((array) ($response['body']['rhythms'] ?? array()) as $rhythm) {
+		$value = is_array($rhythm) ? (string) ($rhythm['value'] ?? '') : '';
+		$label = oko_engine_rhythm_label($value);
+		if ($label !== '') {
+			$offer['rhythms'][$value] = $label;
+		}
+	}
+	$offer['discount'] = max(0, min(100, (int) ($response['body']['discount_percent'] ?? 0)));
+	$offer['types']    = array_values(array_filter(array_map('strval', (array) ($response['body']['delivery_types'] ?? array()))));
+
+	set_transient($key, $offer, HOUR_IN_SECONDS);
+	update_option($key . '_last', $offer, false);
 
 	return $offer;
 }
@@ -230,7 +260,7 @@ function oko_engine_product_takes_subscription($product): bool
 
 	return $holder instanceof \WC_Product
 		&& $holder->get_meta(OKO_ENGINE_SUBSCRIPTION_PRODUCT_META, true) === 'yes'
-		&& oko_engine_can_save_card();
+		&& oko_engine_can_save_card(oko_engine_product_merchant($holder->get_id()));
 }
 
 /** The rhythm a cart item is bought with, or '' for once. */
@@ -296,7 +326,7 @@ function oko_engine_render_choice(): void
 		return;
 	}
 
-	$offer = oko_engine_offer();
+	$offer = oko_engine_offer(oko_engine_product_merchant($product->get_id()));
 	if (! $offer['rhythms']) {
 		return;
 	}
@@ -332,10 +362,10 @@ function oko_engine_posted_rhythm(): string
 	// phpcs:enable
 }
 
-add_filter('woocommerce_add_to_cart_validation', 'oko_engine_validate_add_to_cart', 10, 3);
+add_filter('woocommerce_add_to_cart_validation', 'oko_engine_validate_add_to_cart', 10, 2);
 
 /** A rhythm the shop does not offer, or on a product that takes none, is refused. */
-function oko_engine_validate_add_to_cart($passed, $product_id, $quantity)
+function oko_engine_validate_add_to_cart($passed, $product_id)
 {
 	$rhythm = oko_engine_posted_rhythm();
 	if (! $passed || $rhythm === '') {
@@ -343,7 +373,7 @@ function oko_engine_validate_add_to_cart($passed, $product_id, $quantity)
 	}
 
 	if (! oko_engine_product_takes_subscription(wc_get_product((int) $product_id))
-		|| ! isset(oko_engine_offer()['rhythms'][$rhythm])) {
+		|| ! isset(oko_engine_offer(oko_engine_product_merchant((int) $product_id))['rhythms'][$rhythm])) {
 		wc_add_notice(__('This product cannot be bought as a subscription with that rhythm.', O_TEXTDOMAIN), 'error');
 		return false;
 	}
@@ -396,8 +426,8 @@ add_action('woocommerce_before_calculate_totals', 'oko_engine_price_subscription
 /**
  * The discount on a subscription line, taken off the product's own price.
  *
- * From the product each time, never from the line's price, which the last
- * calculation has already discounted.
+ * From the product's price as loaded each time, never from the line's
+ * current price, which the last calculation has already discounted.
  */
 function oko_engine_price_subscriptions($cart): void
 {
@@ -411,10 +441,11 @@ function oko_engine_price_subscriptions($cart): void
 			continue;
 		}
 
-		$discount = $discount ?? oko_engine_offer()['discount'];
-		$product  = wc_get_product($item['data']->get_id());
-		if ($discount > 0 && $product instanceof \WC_Product) {
-			$item['data']->set_price(round((float) $product->get_price('edit') * (100 - $discount) / 100, wc_get_price_decimals()));
+		$discount = $discount ?? oko_engine_offer(oko_engine_cart_merchant())['discount'];
+		if ($discount > 0) {
+			// The price as loaded: set_price() only writes the changes.
+			$price = (float) ($item['data']->get_data()['price'] ?? 0);
+			$item['data']->set_price(round($price * (100 - $discount) / 100, wc_get_price_decimals()));
 		}
 	}
 }
@@ -469,7 +500,7 @@ add_filter('woocommerce_available_payment_gateways', 'oko_engine_card_gateway_on
  */
 function oko_engine_card_gateway_only($gateways)
 {
-	if (! is_array($gateways) || is_admin() || oko_engine_is_staging() || ! oko_engine_cart_has_subscription()) {
+	if (! is_array($gateways) || is_admin() || ! oko_engine_cart_has_subscription() || ! oko_engine_requires_card(oko_engine_cart_merchant())) {
 		return $gateways;
 	}
 
@@ -493,9 +524,13 @@ function oko_engine_check_cart_rhythms(): void
 		return;
 	}
 
-	$offered = oko_engine_offer()['rhythms'];
+	$offered = oko_engine_offer(oko_engine_cart_merchant())['rhythms'];
+	$rhythms = array();
 	foreach (WC()->cart->get_cart() as $item) {
 		$rhythm = oko_engine_cart_item_rhythm($item);
+		if ($rhythm !== '') {
+			$rhythms[$rhythm] = true;
+		}
 		if ($rhythm !== '' && ! isset($offered[$rhythm])) {
 			wc_add_notice(sprintf(
 				/* translators: %s: the rhythm, e.g. "every 2 weeks". */
@@ -504,17 +539,23 @@ function oko_engine_check_cart_rhythms(): void
 			), 'error');
 		}
 	}
+
+	// The cart allows one rhythm already; this is for one that got two anyway.
+	if (count($rhythms) > 1) {
+		wc_add_notice(__('One order can hold one subscription rhythm. Remove the products with the other rhythm, or order them separately.', O_TEXTDOMAIN), 'error');
+	}
 }
 
-/** The engine's name for each of the plugin's shipping methods. */
-const OKO_ENGINE_DELIVERY_TYPES = array(
-	'hey_okoskabet_shipping_shed'         => 'shed_reservation',
-	'hey_okoskabet_shipping_home'         => 'home_delivery',
-	'hey_okoskabet_shipping_store_pickup' => 'store_pickup',
-);
+/** The engine's name for one of the plugin's shipping methods, or ''. */
+function oko_engine_delivery_type(string $method_id): string
+{
+	$kind = OKO_SHIPPING_METHOD_KINDS[$method_id] ?? '';
+
+	return $kind === 'shed' ? 'shed_reservation' : $kind;
+}
 
 add_action('woocommerce_after_checkout_validation', 'oko_engine_check_delivery_type', 10, 2);
-add_action('woocommerce_store_api_cart_errors', 'oko_engine_check_delivery_type_in_blocks', 10, 2);
+add_action('woocommerce_store_api_cart_errors', 'oko_engine_check_delivery_type_in_blocks');
 
 /**
  * A subscription only with a delivery the engine runs for the shop.
@@ -525,46 +566,36 @@ add_action('woocommerce_store_api_cart_errors', 'oko_engine_check_delivery_type_
  */
 function oko_engine_check_delivery_type($data, $errors): void
 {
-	if ($errors instanceof \WP_Error && oko_engine_delivery_type_refused()) {
-		$errors->add('okoskabet_subscription', oko_engine_delivery_type_refusal());
-	}
+	oko_engine_add_delivery_type_error($errors, false);
 }
 
 /** The same for the block checkout, whose Store API never fires the classic validation. */
-function oko_engine_check_delivery_type_in_blocks($errors, $cart = null): void
+function oko_engine_check_delivery_type_in_blocks($errors): void
 {
-	if ($errors instanceof \WP_Error && oko_engine_delivery_type_refused(true)) {
-		$errors->add('okoskabet_subscription', oko_engine_delivery_type_refusal());
-	}
+	oko_engine_add_delivery_type_error($errors, true);
 }
 
 /**
- * Is a subscription in the cart going a way the engine does not run?
+ * Refuse a subscription in the cart that goes a way the engine does not run.
  *
  * @param bool $only_when_chosen True while the customer may not have picked a
  *                               delivery yet: nothing chosen is not refused.
  */
-function oko_engine_delivery_type_refused(bool $only_when_chosen = false): bool
+function oko_engine_add_delivery_type_error($errors, bool $only_when_chosen): void
 {
-	if (! oko_engine_cart_has_subscription()) {
-		return false;
+	if (! $errors instanceof \WP_Error || ! oko_engine_cart_has_subscription()) {
+		return;
 	}
 
-	$chosen = '';
-	foreach ((array) (WC()->session ? WC()->session->get('chosen_shipping_methods') : array()) as $rate_id) {
-		$chosen = (string) strtok((string) $rate_id, ':');
-	}
+	$methods = (array) (WC()->session ? WC()->session->get('chosen_shipping_methods') : array());
+	$chosen  = (string) strtok((string) end($methods), ':');
 	if ($chosen === '' && $only_when_chosen) {
-		return false;
+		return;
 	}
 
-	return ! in_array(OKO_ENGINE_DELIVERY_TYPES[$chosen] ?? '', oko_engine_offer()['types'], true);
-}
-
-/** What the customer is told. */
-function oko_engine_delivery_type_refusal(): string
-{
-	return __('A subscription cannot be delivered this way. Choose another of Økoskabet\'s deliveries, or buy the products once.', O_TEXTDOMAIN);
+	if (! in_array(oko_engine_delivery_type($chosen), oko_engine_offer(oko_engine_cart_merchant())['types'], true)) {
+		$errors->add('okoskabet_subscription', __('A subscription cannot be delivered this way. Choose another of Økoskabet\'s deliveries, or buy the products once.', O_TEXTDOMAIN));
+	}
 }
 
 /** The terms, in short, where the customer pays. */
@@ -632,35 +663,35 @@ function oko_engine_order_lines(\WC_Order $order): array
 }
 
 /**
- * Where and on which weekday, as the checkout left it on the order.
+ * Where and on which weekday: the place the order's own shipment went to.
+ *
+ * Decided as oko_shipment_payload() decides it, so the subscription follows
+ * the first delivery it is tied to: a collection by oko_collection_place(),
+ * a shed by the shipping line or by a shed Økoskabet moved the order into,
+ * and an address otherwise. An addition has no shipment of its own, and an
+ * order the shop's own courier carries is not Økoskabet's.
  *
  * @return array<string,mixed>|null Null for an order with no Økoskabet delivery and date.
  */
 function oko_engine_order_delivery(\WC_Order $order): ?array
 {
 	$date = oko_renewal_date((string) $order->get_meta('_billing_okoskabet_delivery_date', true));
-	if (! $date) {
+	if (! $date || ! oko_order_is_ours($order) || (int) $order->get_meta(OKO_ADDON_PARENT_ID_META, true) !== 0) {
 		return null;
 	}
 	$weekday = (int) $date->format('N');
 
-	if (oko_renewal_has_method($order, 'hey_okoskabet_shipping_shed')) {
-		$shed = trim((string) $order->get_meta('_billing_okoskabet_shed_id', true));
-
-		return $shed === '' ? null : array('type' => 'shed_reservation', 'weekday' => $weekday, 'shed_id' => $shed);
-	}
-
-	if (oko_renewal_has_method($order, 'hey_okoskabet_shipping_store_pickup')) {
-		$place = trim((string) $order->get_meta('_billing_okoskabet_pickup_location_id', true));
-
+	$place = oko_collection_place($order);
+	if ($place !== null) {
 		return $place === '' ? null : array('type' => 'store_pickup', 'weekday' => $weekday, 'pickup_location_id' => $place);
 	}
 
-	if (oko_renewal_has_method($order, 'hey_okoskabet_shipping_home')) {
-		return array('type' => 'home_delivery', 'weekday' => $weekday, 'address' => oko_engine_address($order));
+	$shed = trim((string) $order->get_meta('_billing_okoskabet_shed_id', true));
+	if ($shed !== '' || oko_renewal_has_method($order, 'hey_okoskabet_shipping_shed')) {
+		return $shed === '' ? null : array('type' => 'shed_reservation', 'weekday' => $weekday, 'shed_id' => $shed);
 	}
 
-	return null;
+	return array('type' => 'home_delivery', 'weekday' => $weekday, 'address' => oko_engine_address($order));
 }
 
 /**
@@ -679,7 +710,7 @@ function oko_engine_address(\WC_Order $order): array
 	preg_match('/^(.*?)\s+(\d+\s?[A-Za-z]?)(?:[,\s]+(.*))?$/u', $street, $parts);
 
 	return array(
-		'recipient_name' => $order->get_formatted_shipping_full_name() ?: $order->get_formatted_billing_full_name(),
+		'recipient_name' => oko_recipient_name($order) ?: $order->get_formatted_billing_full_name(),
 		'street_name'    => $parts[1] ?? $street,
 		'house_number'   => isset($parts[2]) ? str_replace(' ', '', $parts[2]) : '',
 		'floor'          => trim(($parts[3] ?? '') . ' ' . oko_second_address_line($order)),
@@ -746,18 +777,22 @@ function oko_engine_after_status($order_id, $old_status, $new_status, $order): v
 function oko_engine_cancel_subscriptions(\WC_Order $order): void
 {
 	$merchant = oko_merchant_for_order($order);
-	foreach ((array) ($order->get_meta(OKO_ENGINE_ORDER_META, true) ?: array()) as $rhythm => $entry) {
+	foreach (oko_engine_sent($order) as $entry) {
 		$id = (int) ($entry['id'] ?? 0);
 		if ($id <= 0) {
 			continue;
 		}
 
-		$response = oko_engine_request($merchant, 'POST', "/api/v1/subscriptions/$id/cancel");
-		$order->add_order_note($response['error'] === '' || $response['error'] === 'ended'
-			/* translators: %d: the engine's id. */
-			? sprintf(__('The order is cancelled, so its subscription with Økoskabet (#%d) is cancelled too.', O_TEXTDOMAIN), $id)
-			/* translators: 1: the engine's id, 2: Økoskabet's code. */
-			: sprintf(__('The order is cancelled, but its subscription with Økoskabet (#%1$d) could not be cancelled (%2$s). Cancel it in Økoskabet\'s backoffice.', O_TEXTDOMAIN), $id, $response['error']));
+		$error = oko_engine_request($merchant, 'POST', "/api/v1/subscriptions/$id/cancel")['error'];
+		$order->add_order_note(sprintf(
+			$error === '' || $error === 'ended'
+				/* translators: %d: the engine's id. */
+				? __('The order is cancelled, so its subscription with Økoskabet (#%d) is cancelled too.', O_TEXTDOMAIN)
+				/* translators: 1: the engine's id, 2: Økoskabet's code. */
+				: __('The order is cancelled, but its subscription with Økoskabet (#%1$d) could not be cancelled (%2$s). Cancel it in Økoskabet\'s backoffice.', O_TEXTDOMAIN),
+			$id,
+			$error
+		));
 	}
 }
 
@@ -767,7 +802,7 @@ function oko_engine_cancel_subscriptions(\WC_Order $order): void
  */
 function oko_engine_note_still_running(\WC_Order $order): void
 {
-	foreach ((array) ($order->get_meta(OKO_ENGINE_ORDER_META, true) ?: array()) as $entry) {
+	foreach (oko_engine_sent($order) as $entry) {
 		$id = (int) ($entry['id'] ?? 0);
 		if ($id > 0) {
 			/* translators: %d: the engine's id. */
@@ -785,6 +820,16 @@ function oko_engine_send_again($order_id): void
 	if ($order instanceof \WC_Order) {
 		oko_engine_send_subscriptions($order);
 	}
+}
+
+/**
+ * What was sent for the order so far: per rhythm, the engine's id or why not.
+ *
+ * @return array<string,array<string,mixed>>
+ */
+function oko_engine_sent(\WC_Order $order): array
+{
+	return (array) ($order->get_meta(OKO_ENGINE_ORDER_META, true) ?: array());
 }
 
 /**
@@ -826,11 +871,11 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 	}
 
 	$merchant = oko_merchant_for_order($order);
-	$sent     = (array) ($order->get_meta(OKO_ENGINE_ORDER_META, true) ?: array());
+	$sent     = oko_engine_sent($order);
 	$delivery = oko_engine_order_delivery($order);
-	$token    = oko_engine_card($order);
-	$staging  = oko_engine_is_staging($merchant);
-	$changed  = false;
+	$token       = oko_engine_card($order);
+	$merchant_id = (string) ($merchant['id'] ?? '');
+	$changed     = false;
 
 	foreach ($groups as $rhythm => $lines) {
 		if (! empty($sent[$rhythm]['id'])) {
@@ -842,7 +887,7 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 		$details = '';
 		if (! $delivery) {
 			$error = 'no_delivery';
-		} elseif ($token === '' && ! $staging) {
+		} elseif ($token === '' && oko_engine_requires_card($merchant)) {
 			$error = 'no_card';
 		}
 
@@ -879,9 +924,9 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 
 		if ($error === '') {
 			$id             = (int) ($response['body']['id'] ?? 0);
-			$sent[$rhythm]  = array('id' => $id, 'merchant' => (string) ($merchant['id'] ?? ''));
-			$changed        = true;
-			oko_engine_remember_for_customer($order, $id, (string) ($merchant['id'] ?? ''));
+			$sent[$rhythm] = array('id' => $id, 'merchant' => $merchant_id);
+			$changed       = true;
+			oko_engine_remember_for_customer($order, $id, $merchant_id);
 			$next = oko_engine_next_delivery_date((array) ($response['body']['deliveries'] ?? array()), oko_shipment_reference($order));
 			$order->add_order_note(sprintf(
 				/* translators: 1: the rhythm, 2: the engine's id, 3: " Next delivery 12 December." or nothing. */
@@ -897,8 +942,9 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 		// The order is not booked with Økoskabet yet, or Frisbii has not put the
 		// card on it yet: its token can come after the status. Wait, a while.
 		$waits = $error === 'first_delivery_not_found' || ($error === 'no_card' && oko_engine_paid_with_frisbii($order));
-		if ($waits && (int) $order->get_meta(OKO_ENGINE_TRIES_META, true) < OKO_ENGINE_MOST_TRIES) {
-			$order->update_meta_data(OKO_ENGINE_TRIES_META, (int) $order->get_meta(OKO_ENGINE_TRIES_META, true) + 1);
+		$tries = (int) $order->get_meta(OKO_ENGINE_TRIES_META, true);
+		if ($waits && $tries < OKO_ENGINE_MOST_TRIES) {
+			$order->update_meta_data(OKO_ENGINE_TRIES_META, $tries + 1);
 			$changed = true;
 			if (! wp_next_scheduled('oko_engine_send_again', array($order->get_id()))) {
 				wp_schedule_single_event(time() + 10 * MINUTE_IN_SECONDS, 'oko_engine_send_again', array($order->get_id()));
@@ -938,7 +984,7 @@ function oko_engine_refusal_details(array $body): string
 {
 	$said = array();
 	foreach ((array) ($body['errors'] ?? array()) as $field => $messages) {
-		$said[] = sanitize_text_field((string) $field) . ': ' . sanitize_text_field(implode(', ', array_map('strval', (array) $messages)));
+		$said[] = oko_short_reason((string) $field . ': ' . implode(', ', array_map('strval', (array) $messages)));
 	}
 
 	return $said ? ' (' . implode('; ', $said) . ')' : '';
@@ -994,7 +1040,7 @@ add_action('woocommerce_order_action_okoskabet_send_subscription', 'oko_engine_s
  */
 function oko_engine_send_by_hand(\WC_Order $order): void
 {
-	$sent = (array) ($order->get_meta(OKO_ENGINE_ORDER_META, true) ?: array());
+	$sent = oko_engine_sent($order);
 	$order->update_meta_data(OKO_ENGINE_ORDER_META, array_filter($sent, static function ($entry): bool {
 		return ! empty($entry['id']);
 	}));
@@ -1025,16 +1071,18 @@ function oko_engine_flush_rewrite_once(): void
 {
 	// Forgotten while off, so switching on again writes the rules again: they
 	// may have been rebuilt without the endpoint in between.
+	// Kept as 'off' rather than deleted: an option that is there is
+	// autoloaded, one that is not is a query on every request.
 	if (! oko_engine_subscriptions_on()) {
-		if (get_option('oko_engine_account_endpoint') !== false) {
-			delete_option('oko_engine_account_endpoint');
+		if (get_option('oko_engine_account_endpoint', 'off') !== 'off') {
+			update_option('oko_engine_account_endpoint', 'off', true);
 		}
 		return;
 	}
 
 	if (get_option('oko_engine_account_endpoint') !== OKO_ENGINE_ACCOUNT_ENDPOINT) {
 		flush_rewrite_rules(false);
-		update_option('oko_engine_account_endpoint', OKO_ENGINE_ACCOUNT_ENDPOINT);
+		update_option('oko_engine_account_endpoint', OKO_ENGINE_ACCOUNT_ENDPOINT, true);
 	}
 }
 
@@ -1047,18 +1095,12 @@ function oko_engine_account_menu_item(array $items): array
 		return $items;
 	}
 
-	$with = array();
-	foreach ($items as $key => $label) {
-		$with[$key] = $label;
-		if ($key === 'orders') {
-			$with[OKO_ENGINE_ACCOUNT_ENDPOINT] = __('Subscriptions', O_TEXTDOMAIN);
-		}
-	}
-	if (! isset($with[OKO_ENGINE_ACCOUNT_ENDPOINT])) {
-		$with[OKO_ENGINE_ACCOUNT_ENDPOINT] = __('Subscriptions', O_TEXTDOMAIN);
-	}
+	$at = array_search('orders', array_keys($items), true);
+	$at = $at === false ? count($items) : $at + 1;
 
-	return $with;
+	return array_slice($items, 0, $at, true)
+		+ array(OKO_ENGINE_ACCOUNT_ENDPOINT => __('Subscriptions', O_TEXTDOMAIN))
+		+ array_slice($items, $at, null, true);
 }
 
 /**
@@ -1088,6 +1130,9 @@ function oko_engine_customer_subscription_refs(int $user_id): array
 /**
  * The customer's subscriptions as the engine has them now, ended last.
  *
+ * Asked while the customer waits, so briefly: one that does not answer in
+ * time is left off the page rather than holding it up.
+ *
  * @return array<int,array<string,mixed>> Each with `merchant` added: the account it is under.
  */
 function oko_engine_customer_subscriptions(int $user_id): array
@@ -1095,7 +1140,7 @@ function oko_engine_customer_subscriptions(int $user_id): array
 	$found = array();
 	foreach (oko_engine_customer_subscription_refs($user_id) as $id => $merchant_id) {
 		$merchant = o_get_merchant($merchant_id !== '' ? $merchant_id : null);
-		$response = oko_engine_request($merchant, 'GET', '/api/v1/subscriptions/' . $id);
+		$response = oko_engine_request($merchant, 'GET', '/api/v1/subscriptions/' . $id, null, 8);
 		if ($response['status'] === 200 && (int) ($response['body']['id'] ?? 0) === $id) {
 			$found[] = $response['body'] + array('merchant' => $merchant_id);
 		}
@@ -1125,10 +1170,9 @@ function oko_engine_render_account(): void
 		'ended'         => __('Cancelled', O_TEXTDOMAIN),
 		'awaiting_card' => __('Waiting for a card', O_TEXTDOMAIN),
 	);
-	$offered = oko_engine_offer()['rhythms'];
-
 	foreach ($subscriptions as $subscription) {
-		$id     = (int) $subscription['id'];
+		$offered = oko_engine_offer(o_get_merchant($subscription['merchant'] !== '' ? $subscription['merchant'] : null))['rhythms'];
+		$id      = (int) $subscription['id'];
 		$status = (string) ($subscription['status'] ?? '');
 		$rhythm = (string) ($subscription['rhythm']['value'] ?? '');
 		// The next box on its way, whatever state it is in. Only a planned or
@@ -1225,13 +1269,13 @@ function oko_engine_handle_account_action(): void
 	$merchant = o_get_merchant($refs[$id] !== '' ? $refs[$id] : null);
 	if (isset($calls[$do]) && ($do !== 'rhythm' || isset(oko_engine_offer($merchant)['rhythms'][$rhythm]))) {
 		[$method, $path, $body] = $calls[$do];
-		$response               = oko_engine_request($merchant, $method, $path, $body);
+		$error                  = oko_engine_request($merchant, $method, $path, $body)['error'];
 		wc_add_notice(
-			$response['error'] === ''
+			$error === ''
 				? __('Saved. Økoskabet has been told.', O_TEXTDOMAIN)
 				/* translators: %s: Økoskabet's code for why not. */
-				: sprintf(__('That did not work (%s).', O_TEXTDOMAIN), $response['error']),
-			$response['error'] === '' ? 'success' : 'error'
+				: sprintf(__('That did not work (%s).', O_TEXTDOMAIN), $error),
+			$error === '' ? 'success' : 'error'
 		);
 	}
 

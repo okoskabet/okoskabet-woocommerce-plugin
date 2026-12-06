@@ -174,7 +174,7 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 
 	public function test_the_offer_is_the_shops_own_in_words(): void
 	{
-		$offer = oko_engine_offer();
+		$offer = oko_engine_offer(o_get_merchant());
 
 		$this->assertSame(array('week:2' => oko_engine_rhythm_label('week:2'), 'month:1' => oko_engine_rhythm_label('month:1')), $offer['rhythms']);
 		$this->assertSame(10, $offer['discount']);
@@ -182,12 +182,43 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 
 	public function test_the_offer_is_asked_once_and_then_kept(): void
 	{
-		oko_engine_offer();
-		oko_engine_offer();
+		oko_engine_offer(o_get_merchant());
+		oko_engine_offer(o_get_merchant());
 
 		$this->assertCount(1, array_filter($this->calls, static function (array $call): bool {
 			return strpos($call['url'], '/offer') !== false;
 		}));
+	}
+
+	public function test_when_okoskabet_does_not_answer_the_last_offer_stands(): void
+	{
+		$merchant = o_get_merchant();
+		oko_engine_offer($merchant);
+		delete_transient('oko_engine_offer_' . md5((string) $merchant['id'] . '|' . (string) $merchant['api_key']));
+
+		remove_filter('pre_http_request', array($this, 'okoskabet'), 1);
+		$down = static function () {
+			return new \WP_Error('http_request_failed', 'down');
+		};
+		add_filter('pre_http_request', $down, 1);
+		try {
+			$this->assertSame(10, oko_engine_offer($merchant)['discount']);
+		} finally {
+			remove_filter('pre_http_request', $down, 1);
+			add_filter('pre_http_request', array($this, 'okoskabet'), 1, 3);
+		}
+	}
+
+	public function test_a_shed_okoskabet_moved_the_order_into_is_where_the_subscription_goes(): void
+	{
+		$order = $this->an_order_with_a_subscription();
+		foreach ($order->get_shipping_methods() as $line) {
+			$line->set_method_id('hey_okoskabet_shipping_home');
+			$line->save();
+		}
+		$order = wc_get_order($order->get_id());
+
+		$this->assertSame(array('type' => 'shed_reservation', 'weekday' => 5, 'shed_id' => '42'), oko_engine_order_delivery($order));
 	}
 
 	public function test_rhythms_in_words(): void
@@ -289,7 +320,7 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 
 	public function test_the_offer_says_which_deliveries_a_subscription_can_have(): void
 	{
-		$this->assertSame(array('shed_reservation'), oko_engine_offer()['types']);
+		$this->assertSame(array('shed_reservation'), oko_engine_offer(o_get_merchant())['types']);
 	}
 
 	private function checkout_errors(string $chosen_rate): \WP_Error
@@ -413,15 +444,15 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 		$order               = $this->paid($this->an_order_with_a_subscription());
 		$order               = $this->paid($order);
 
-		$refusals = static function (\WC_Order $order, array $notes): int {
+		$refusals = static function (array $notes): int {
 			return count(array_filter($notes, static function (string $note): bool {
 				return strpos($note, 'delivery_differs') !== false;
 			}));
 		};
-		$this->assertSame(1, $refusals($order, $this->notes($order)));
+		$this->assertSame(1, $refusals($this->notes($order)));
 
 		oko_engine_send_by_hand($order);
-		$this->assertSame(2, $refusals($order, $this->notes($order)));
+		$this->assertSame(2, $refusals($this->notes($order)));
 		$this->assertCount(3, $this->creates());
 	}
 

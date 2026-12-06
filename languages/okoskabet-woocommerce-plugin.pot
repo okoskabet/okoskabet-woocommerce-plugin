@@ -2978,3 +2978,7 @@ msgstr ""
 #, php-format
 msgid "The order is refunded. Its subscription with Økoskabet (#%d) still runs: cancel the order, or cancel the subscription in Økoskabet's backoffice, if it should stop."
 msgstr ""
+
+#: functions/engine-subscriptions.php
+msgid "One order can hold one subscription rhythm. Remove the products with the other rhythm, or order them separately."
+msgstr ""

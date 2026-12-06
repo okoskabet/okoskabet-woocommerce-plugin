@@ -2319,3 +2319,7 @@ msgstr "Ordren er annulleret, men dens abonnement hos Økoskabet (#%1$d) kunne i
 #, php-format
 msgid "The order is refunded. Its subscription with Økoskabet (#%d) still runs: cancel the order, or cancel the subscription in Økoskabet's backoffice, if it should stop."
 msgstr "Ordren er refunderet. Dens abonnement hos Økoskabet (#%d) kører stadig: annullér ordren, eller opsig abonnementet i Økoskabets backoffice, hvis det skal stoppe."
+
+#: functions/engine-subscriptions.php
+msgid "One order can hold one subscription rhythm. Remove the products with the other rhythm, or order them separately."
+msgstr "En ordre kan kun have én abonnementsrytme. Fjern varerne med den anden rytme, eller bestil dem for sig."
