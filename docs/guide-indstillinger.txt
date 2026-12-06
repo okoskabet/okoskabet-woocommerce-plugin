@@ -32,6 +32,7 @@ _batch_date_subfield
 _batch_date_format
 _batch_quantity_subfield
 _batch_number_subfield
+_engine_subscriptions
 _webhook_secret
 _webhook_enabled
 _payment_gateway
