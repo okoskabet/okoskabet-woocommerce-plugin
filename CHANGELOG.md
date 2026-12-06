@@ -22,6 +22,15 @@ det uden kort, så planen kan ses, før nøglerne er sat. Går noget galt, får
 ordren en note, og abonnementet kan sendes igen under Ordrehandlinger. Slået
 fra som standard, og varer solgt med WooCommerce Subscriptions røres ikke.
 
+= Fragt på abonnementer =
+
+Butikken kan sætte en fragt pr. leveringstype i Økoskabets
+abonnementsindstillinger (skab, hjemmelevering, afhentning i butikken).
+Økoskabet lægger den oven i hver levering, den selv trækker; den første ordre
+betales som hidtil i kassen med kassens fragt. Pluginet viser fragten ved
+valget af abonnement på varesiden og under Min konto → Abonnementer. Står
+fragten på 0, vises intet.
+
 = Fornyelser fra WooCommerce Subscriptions får en leveringsdato =
 
 En fornyelsesordre fra WooCommerce Subscriptions sendes nu til Økoskabet med
