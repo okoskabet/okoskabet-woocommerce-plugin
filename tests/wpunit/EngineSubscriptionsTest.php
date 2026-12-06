@@ -649,4 +649,26 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 			$this->assertSame(array(), $this->calls);
 		}
 	}
+
+	public function test_a_paused_subscription_offers_to_start_again_not_to_skip(): void
+	{
+		$user = self::factory()->user->create(array('role' => 'customer'));
+		update_user_meta($user, OKO_ENGINE_USER_META, array(77 => 'default'));
+		wp_set_current_user($user);
+		$this->subscription_answer = array(
+			'id'         => 77,
+			'status'     => 'paused',
+			'rhythm'     => array('value' => 'week:2'),
+			'lines'      => array(),
+			'deliveries' => array(array('id' => 2, 'status' => 'skipped', 'delivery_date' => '2026-12-21')),
+		);
+
+		ob_start();
+		oko_engine_render_account();
+		$html = (string) ob_get_clean();
+
+		$this->assertStringNotContainsString('value="unskip"', $html);
+		$this->assertStringNotContainsString('is skipped', $html);
+		$this->assertStringContainsString('value="resume"', $html);
+	}
 }

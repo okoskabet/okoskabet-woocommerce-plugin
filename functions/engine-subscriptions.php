@@ -1193,7 +1193,8 @@ function oko_engine_render_account(): void
 		// The next box on its way, whatever state it is in, and the first one
 		// that can still be skipped or brought back: a planned or skipped one.
 		// After a checkout the next is the order's own, already booked, so the
-		// one to skip is the one after it.
+		// one to skip is the one after it. While paused, the deliveries ahead
+		// stand skipped for the pause, and "Start again" is the button.
 		$next      = null;
 		$skippable = null;
 		foreach ((array) ($subscription['deliveries'] ?? array()) as $delivery) {
@@ -1201,7 +1202,7 @@ function oko_engine_render_account(): void
 				continue;
 			}
 			$next = $next ?? $delivery;
-			if (in_array($delivery['status'] ?? '', array('planned', 'skipped'), true)) {
+			if ($status !== 'paused' && in_array($delivery['status'] ?? '', array('planned', 'skipped'), true)) {
 				$skippable = $delivery;
 				break;
 			}
