@@ -696,5 +696,6 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 		$this->assertStringNotContainsString('Next delivery', $html);
 		$this->assertStringNotContainsString('is skipped', $html);
 		$this->assertStringNotContainsString('<form', $html);
+		$this->assertStringNotContainsString('Changes apply', $html);
 	}
 }

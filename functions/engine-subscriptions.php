@@ -1265,7 +1265,11 @@ function oko_engine_render_account(): void
 		<?php
 	}
 
-	echo '<p>' . esc_html__('Changes apply from the next delivery that is not packed yet.', O_TEXTDOMAIN) . '</p>';
+	if (array_filter($subscriptions, static function (array $subscription): bool {
+		return ($subscription['status'] ?? '') !== 'ended';
+	})) {
+		echo '<p>' . esc_html__('Changes apply from the next delivery that is not packed yet.', O_TEXTDOMAIN) . '</p>';
+	}
 }
 
 add_action('template_redirect', 'oko_engine_handle_account_action');
