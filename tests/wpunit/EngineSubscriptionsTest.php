@@ -623,4 +623,30 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 		$this->assertStringContainsString('name="delivery" value="2"', $html);
 		$this->assertStringContainsString('value="skip">Skip the delivery 21 December</button>', $html);
 	}
+
+	public function test_a_button_under_my_account_reaches_the_engine_and_says_so(): void
+	{
+		$user = self::factory()->user->create(array('role' => 'customer'));
+		update_user_meta($user, OKO_ENGINE_USER_META, array(77 => 'default'));
+		wc_clear_notices();
+
+		oko_engine_account_action($user, 77, array('do' => 'skip', 'delivery' => '2'));
+
+		$this->assertSame('POST', end($this->calls)['method']);
+		$this->assertStringEndsWith('/api/v1/subscriptions/77/deliveries/2/skip', end($this->calls)['url']);
+		$this->assertCount(1, wc_get_notices('success'));
+	}
+
+	public function test_a_button_for_someone_elses_subscription_is_refused(): void
+	{
+		$user = self::factory()->user->create(array('role' => 'customer'));
+		update_user_meta($user, OKO_ENGINE_USER_META, array(77 => 'default'));
+
+		$this->expectException(\WPDieException::class);
+		try {
+			oko_engine_account_action($user, 78, array('do' => 'cancel'));
+		} finally {
+			$this->assertSame(array(), $this->calls);
+		}
+	}
 }

@@ -1230,7 +1230,7 @@ function oko_engine_render_account(): void
 				?></p>
 			<?php endif; ?>
 			<?php if ($status !== 'ended') : ?>
-				<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:flex;flex-wrap:wrap;gap:.5em;align-items:center;">
+				<form method="post" action="<?php echo esc_url(wc_get_account_endpoint_url(OKO_ENGINE_ACCOUNT_ENDPOINT)); ?>" style="display:flex;flex-wrap:wrap;gap:.5em;align-items:center;">
 					<?php wp_nonce_field('okoskabet_subscription_' . $id); ?>
 					<input type="hidden" name="action" value="okoskabet_subscription">
 					<input type="hidden" name="id" value="<?php echo (int) $id; ?>">
@@ -1266,24 +1266,47 @@ function oko_engine_render_account(): void
 	echo '<p>' . esc_html__('Changes apply from the next delivery that is not packed yet.', O_TEXTDOMAIN) . '</p>';
 }
 
-add_action('admin_post_okoskabet_subscription', 'oko_engine_handle_account_action');
+add_action('template_redirect', 'oko_engine_handle_account_action');
 
-/** A button under My account, sent on to the engine for a subscription that is the customer's own. */
+/**
+ * A button under My account, posted back to the page itself.
+ *
+ * On the front end, as WooCommerce's own account forms are: through
+ * admin-post.php WooCommerce has not loaded its notices, and the customer got
+ * a critical error for a change that had gone through.
+ */
 function oko_engine_handle_account_action(): void
 {
 	// phpcs:disable WordPress.Security.NonceVerification.Missing -- checked by check_admin_referer below.
+	if (($_POST['action'] ?? '') !== 'okoskabet_subscription') {
+		return;
+	}
+
 	$id = (int) ($_POST['id'] ?? 0);
 	check_admin_referer('okoskabet_subscription_' . $id);
+	oko_engine_account_action(get_current_user_id(), $id, wp_unslash($_POST));
+	// phpcs:enable
 
-	$refs = oko_engine_customer_subscription_refs(get_current_user_id());
+	wp_safe_redirect(wc_get_account_endpoint_url(OKO_ENGINE_ACCOUNT_ENDPOINT));
+	exit;
+}
+
+/**
+ * Sends one of the customer's buttons on to the engine, for a subscription
+ * that is their own, and says on the page how it went.
+ *
+ * @param array<string,mixed> $posted The form, unslashed.
+ */
+function oko_engine_account_action(int $user_id, int $id, array $posted): void
+{
+	$refs = oko_engine_customer_subscription_refs($user_id);
 	if (! isset($refs[$id])) {
 		wp_die(esc_html__('That subscription is not yours.', O_TEXTDOMAIN), '', array('response' => 403));
 	}
 
-	$do       = sanitize_key((string) ($_POST['do'] ?? ''));
-	$delivery = (int) ($_POST['delivery'] ?? 0);
-	$rhythm   = sanitize_text_field(wp_unslash((string) ($_POST['rhythm'] ?? '')));
-	// phpcs:enable
+	$do       = sanitize_key((string) ($posted['do'] ?? ''));
+	$delivery = (int) ($posted['delivery'] ?? 0);
+	$rhythm   = sanitize_text_field((string) ($posted['rhythm'] ?? ''));
 
 	$calls = array(
 		'skip'   => array('POST', "/api/v1/subscriptions/$id/deliveries/$delivery/skip", null),
@@ -1295,18 +1318,17 @@ function oko_engine_handle_account_action(): void
 	);
 
 	$merchant = o_get_merchant($refs[$id] !== '' ? $refs[$id] : null);
-	if (isset($calls[$do]) && ($do !== 'rhythm' || isset(oko_engine_offer($merchant)['rhythms'][$rhythm]))) {
-		[$method, $path, $body] = $calls[$do];
-		$error                  = oko_engine_request($merchant, $method, $path, $body)['error'];
-		wc_add_notice(
-			$error === ''
-				? __('Saved. Økoskabet has been told.', O_TEXTDOMAIN)
-				/* translators: %s: Økoskabet's code for why not. */
-				: sprintf(__('That did not work (%s).', O_TEXTDOMAIN), $error),
-			$error === '' ? 'success' : 'error'
-		);
+	if (! isset($calls[$do]) || ($do === 'rhythm' && ! isset(oko_engine_offer($merchant)['rhythms'][$rhythm]))) {
+		return;
 	}
 
-	wp_safe_redirect(wc_get_account_endpoint_url(OKO_ENGINE_ACCOUNT_ENDPOINT));
-	exit;
+	[$method, $path, $body] = $calls[$do];
+	$error                  = oko_engine_request($merchant, $method, $path, $body)['error'];
+	wc_add_notice(
+		$error === ''
+			? __('Saved. Økoskabet has been told.', O_TEXTDOMAIN)
+			/* translators: %s: Økoskabet's code for why not. */
+			: sprintf(__('That did not work (%s).', O_TEXTDOMAIN), $error),
+		$error === '' ? 'success' : 'error'
+	);
 }
