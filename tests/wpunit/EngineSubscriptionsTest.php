@@ -1,0 +1,584 @@
+<?php
+
+use okoskabet_woocommerce_plugin\Integrations\Merchants;
+
+/**
+ * Subscriptions run by Økoskabet's own engine (functions/engine-subscriptions.php).
+ *
+ * Økoskabet is stubbed: the offer answers two rhythms and 10 % off, and every
+ * other call is recorded and answered as the test says.
+ */
+class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
+{
+	/** @var array<string,mixed> */
+	private array $setup = array();
+
+	/** @var array<int,array{method:string,url:string,body:mixed}> */
+	private array $calls = array();
+
+	/** @var array{0:int,1:array<string,mixed>} What a POST to /subscriptions answers. */
+	private array $create_answer = array(201, array('id' => 77, 'deliveries' => array(array('delivery_date' => '2026-11-06'))));
+
+	public function setUp(): void
+	{
+		parent::setUp();
+		$this->setup = array('_engine_subscriptions' => 'on');
+		$this->calls = array();
+		add_filter('o_get_settings', array($this, 'settings'));
+		$this->account(true);
+		add_filter('pre_http_request', array($this, 'okoskabet'), 1, 3);
+	}
+
+	public function tearDown(): void
+	{
+		remove_filter('o_get_settings', array($this, 'settings'));
+		remove_filter('pre_http_request', array($this, 'okoskabet'), 1);
+		delete_option(Merchants::OPTION_KEY);
+		Merchants::purge_config_cache();
+		if (WC()->cart) {
+			WC()->cart->empty_cart();
+		}
+		parent::tearDown();
+	}
+
+	/** @param mixed $settings */
+	public function settings($settings): array
+	{
+		return array_merge((array) $settings, $this->setup);
+	}
+
+	private function account(bool $staging): void
+	{
+		delete_option(Merchants::OPTION_KEY);
+		Merchants::purge_config_cache();
+		Merchants::save_config(array(
+			'default_merchant_id' => 'default',
+			'merchants'           => array('default' => array('id' => 'default', 'label' => 'D', 'api_key' => 'test-key', 'staging' => $staging)),
+		));
+		global $wpdb;
+		$wpdb->query("DELETE FROM {$wpdb->options} WHERE option_name LIKE '%oko_engine_offer_%'");
+	}
+
+	/** Økoskabet, as far as these tests need it. */
+	public function okoskabet($preempt, $args, $url)
+	{
+		$url    = (string) $url;
+		$method = (string) ($args['method'] ?? 'GET');
+		if (strpos($url, '/api/v1/subscriptions') === false && strpos($url, '/api/v1/shipments') === false) {
+			return $preempt;
+		}
+
+		$this->calls[] = array('method' => $method, 'url' => $url, 'body' => isset($args['body']) ? json_decode((string) $args['body'], true) : null);
+
+		if (strpos($url, '/api/v1/subscriptions/offer') !== false) {
+			return $this->answer(200, array('rhythms' => array(array('value' => 'week:2'), array('value' => 'month:1')), 'discount_percent' => 10, 'delivery_types' => array('shed_reservation')));
+		}
+		if (strpos($url, '/api/v1/subscriptions') !== false && $method === 'POST' && preg_match('#/api/v1/subscriptions/?$#', $url)) {
+			return $this->answer(...$this->create_answer);
+		}
+		if (strpos($url, '/api/v1/shipments') !== false) {
+			return $this->answer($method === 'POST' ? 201 : 200, array());
+		}
+
+		return $this->answer(200, array());
+	}
+
+	private function answer(int $code, array $body): array
+	{
+		return array('headers' => array(), 'body' => (string) wp_json_encode($body), 'response' => array('code' => $code, 'message' => ''), 'cookies' => array(), 'filename' => null);
+	}
+
+	/** @return array<int,array{method:string,url:string,body:mixed}> */
+	private function creates(): array
+	{
+		return array_values(array_filter($this->calls, static function (array $call): bool {
+			return $call['method'] === 'POST' && (bool) preg_match('#/api/v1/subscriptions/?$#', $call['url']);
+		}));
+	}
+
+	private function a_product(string $price = '100', bool $marked = true): \WC_Product_Simple
+	{
+		$product = new \WC_Product_Simple();
+		$product->set_name('Grøntkasse');
+		$product->set_regular_price($price);
+		if ($marked) {
+			$product->update_meta_data(OKO_ENGINE_SUBSCRIPTION_PRODUCT_META, 'yes');
+		}
+		$product->save();
+
+		return $product;
+	}
+
+	/** A paid order to a locker on Friday 23 October, with one line as a subscription every 2 weeks. */
+	private function an_order_with_a_subscription(string $rhythm = 'week:2'): \WC_Order
+	{
+		$product = $this->a_product();
+		$order   = wc_create_order(array('customer_id' => self::factory()->user->create()));
+		$line    = new \WC_Order_Item_Product();
+		$line->set_product($product);
+		$line->set_quantity(2);
+		$line->set_subtotal('180');
+		$line->set_total('180');
+		$line->set_subtotal_tax('45');
+		$line->set_taxes(array('subtotal' => array(1 => '45'), 'total' => array(1 => '45')));
+		$line->add_meta_data('_' . OKO_ENGINE_RHYTHM_KEY, $rhythm, true);
+		$order->add_item($line);
+
+		$shipping = new \WC_Order_Item_Shipping();
+		$shipping->set_method_id('hey_okoskabet_shipping_shed');
+		$order->add_item($shipping);
+		$order->set_billing_email('kunde@example.org');
+		$order->set_billing_first_name('Kim');
+		$order->update_meta_data('_billing_okoskabet_delivery_date', '2026-10-23');
+		$order->update_meta_data('_billing_okoskabet_shed_id', '42');
+		$order->update_meta_data('billing_okoskabet_done', '1');
+		$order->save();
+
+		return wc_get_order($order->get_id());
+	}
+
+	private function paid(\WC_Order $order): \WC_Order
+	{
+		oko_engine_after_status($order->get_id(), 'pending', 'processing', wc_get_order($order->get_id()));
+
+		return wc_get_order($order->get_id());
+	}
+
+	/** @return string[] */
+	private function notes(\WC_Order $order): array
+	{
+		return array_map(static function ($note): string {
+			return (string) $note->content;
+		}, wc_get_order_notes(array('order_id' => $order->get_id())));
+	}
+
+	// --- Off -----------------------------------------------------------------
+
+	public function test_off_nothing_is_offered_and_nothing_is_sent(): void
+	{
+		$this->setup = array();
+		$order       = $this->an_order_with_a_subscription();
+
+		$this->assertFalse(oko_engine_product_takes_subscription($this->a_product()));
+		$this->paid($order);
+		$this->assertSame(array(), $this->creates());
+	}
+
+	public function test_a_product_not_ticked_takes_no_subscription(): void
+	{
+		$this->assertFalse(oko_engine_product_takes_subscription($this->a_product('100', false)));
+		$this->assertTrue(oko_engine_product_takes_subscription($this->a_product()));
+	}
+
+	// --- The offer -----------------------------------------------------------
+
+	public function test_the_offer_is_the_shops_own_in_words(): void
+	{
+		$offer = oko_engine_offer(o_get_merchant());
+
+		$this->assertSame(array('week:2' => oko_engine_rhythm_label('week:2'), 'month:1' => oko_engine_rhythm_label('month:1')), $offer['rhythms']);
+		$this->assertSame(10, $offer['discount']);
+	}
+
+	public function test_the_offer_is_asked_once_and_then_kept(): void
+	{
+		oko_engine_offer(o_get_merchant());
+		oko_engine_offer(o_get_merchant());
+
+		$this->assertCount(1, array_filter($this->calls, static function (array $call): bool {
+			return strpos($call['url'], '/offer') !== false;
+		}));
+	}
+
+	public function test_when_okoskabet_does_not_answer_the_last_offer_stands(): void
+	{
+		$merchant = o_get_merchant();
+		oko_engine_offer($merchant);
+		delete_transient('oko_engine_offer_' . md5((string) $merchant['id'] . '|' . (string) $merchant['api_key']));
+
+		remove_filter('pre_http_request', array($this, 'okoskabet'), 1);
+		$down = static function () {
+			return new \WP_Error('http_request_failed', 'down');
+		};
+		add_filter('pre_http_request', $down, 1);
+		try {
+			$this->assertSame(10, oko_engine_offer($merchant)['discount']);
+		} finally {
+			remove_filter('pre_http_request', $down, 1);
+			add_filter('pre_http_request', array($this, 'okoskabet'), 1, 3);
+		}
+	}
+
+	public function test_a_shed_okoskabet_moved_the_order_into_is_where_the_subscription_goes(): void
+	{
+		$order = $this->an_order_with_a_subscription();
+		foreach ($order->get_shipping_methods() as $line) {
+			$line->set_method_id('hey_okoskabet_shipping_home');
+			$line->save();
+		}
+		$order = wc_get_order($order->get_id());
+
+		$this->assertSame(array('type' => 'shed_reservation', 'weekday' => 5, 'shed_id' => '42'), oko_engine_order_delivery($order));
+	}
+
+	public function test_rhythms_in_words(): void
+	{
+		$this->assertSame('every week', oko_engine_rhythm_label('week:1'));
+		$this->assertSame('every 2 weeks', oko_engine_rhythm_label('week:2'));
+		$this->assertSame('every month', oko_engine_rhythm_label('month:1'));
+		$this->assertSame('every 3 months', oko_engine_rhythm_label('month:3'));
+		$this->assertSame('every day', oko_engine_rhythm_label('day:1'));
+		$this->assertSame('every 3 days', oko_engine_rhythm_label('day:3'));
+		$this->assertSame('', oko_engine_rhythm_label('year:1'));
+		$this->assertSame('', oko_engine_rhythm_label('week:0'));
+	}
+
+	// --- The cart ------------------------------------------------------------
+
+	private function add_to_cart(\WC_Product $product, string $purchase, string $rhythm = ''): bool
+	{
+		wc_load_cart();
+		$_POST = array('okoskabet_purchase' => $purchase, OKO_ENGINE_RHYTHM_KEY => $rhythm);
+		try {
+			if (! apply_filters('woocommerce_add_to_cart_validation', true, $product->get_id(), 1)) {
+				return false;
+			}
+
+			return (bool) WC()->cart->add_to_cart($product->get_id(), 1);
+		} finally {
+			$_POST = array();
+		}
+	}
+
+	public function test_a_subscription_goes_in_the_cart_with_its_rhythm_and_the_discount(): void
+	{
+		$product = $this->a_product('100');
+		$this->assertTrue($this->add_to_cart($product, 'subscription', 'week:2'));
+		$this->assertTrue($this->add_to_cart($product, 'once'));
+		WC()->cart->calculate_totals();
+
+		$by_rhythm = array();
+		foreach (WC()->cart->get_cart() as $item) {
+			$by_rhythm[oko_engine_cart_item_rhythm($item)] = (float) $item['data']->get_price();
+		}
+		$this->assertSame(array('week:2' => 90.0, '' => 100.0), $by_rhythm);
+
+		// A second calculation does not take the discount off twice.
+		WC()->cart->calculate_totals();
+		foreach (WC()->cart->get_cart() as $item) {
+			if (oko_engine_cart_item_rhythm($item) !== '') {
+				$this->assertSame(90.0, (float) $item['data']->get_price());
+			}
+		}
+		$this->assertTrue(oko_engine_cart_has_subscription());
+	}
+
+	public function test_a_rhythm_the_shop_does_not_offer_is_refused(): void
+	{
+		$this->assertFalse($this->add_to_cart($this->a_product(), 'subscription', 'week:1'));
+		$this->assertFalse(oko_engine_cart_has_subscription());
+	}
+
+	public function test_a_product_not_ticked_cannot_be_put_in_as_a_subscription(): void
+	{
+		$this->assertFalse($this->add_to_cart($this->a_product('100', false), 'subscription', 'week:2'));
+	}
+
+	// --- The checkout --------------------------------------------------------
+
+	public function test_against_production_only_the_card_gateway_is_left_for_a_subscription(): void
+	{
+		$product = $this->a_product();
+		$this->assertTrue($this->add_to_cart($product, 'subscription', 'week:2'));
+		$this->account(false);
+		$gateways = array('reepay_checkout' => 'card', 'bacs' => 'bank', 'dibs_easy' => 'nexi');
+
+		$this->assertSame(array('reepay_checkout' => 'card'), oko_engine_card_gateway_only($gateways));
+		$this->assertTrue(oko_engine_account_required(false));
+
+		$this->account(true);
+		$this->assertSame($gateways, oko_engine_card_gateway_only($gateways), 'against staging every gateway stays');
+	}
+
+	public function test_without_a_subscription_the_checkout_is_as_before(): void
+	{
+		wc_load_cart();
+		$gateways = array('reepay_checkout' => 'card', 'bacs' => 'bank');
+		$this->account(false);
+
+		$this->assertSame($gateways, oko_engine_card_gateway_only($gateways));
+		$this->assertFalse(oko_engine_account_required(false));
+	}
+
+	public function test_frisbii_saves_the_card_for_an_order_with_a_subscription(): void
+	{
+		$this->assertTrue(oko_engine_frisbii_saves_card(false, $this->an_order_with_a_subscription()));
+		$this->assertFalse(oko_engine_frisbii_saves_card(false, wc_create_order()));
+	}
+
+	// --- To the engine -------------------------------------------------------
+
+	public function test_the_offer_says_which_deliveries_a_subscription_can_have(): void
+	{
+		$this->assertSame(array('shed_reservation'), oko_engine_offer(o_get_merchant())['types']);
+	}
+
+	private function checkout_errors(string $chosen_rate): \WP_Error
+	{
+		WC()->session->set('chosen_shipping_methods', array($chosen_rate));
+		$errors = new \WP_Error();
+		oko_engine_check_delivery_type(array(), $errors);
+
+		return $errors;
+	}
+
+	public function test_a_subscription_is_refused_before_payment_for_a_delivery_the_engine_does_not_run(): void
+	{
+		$this->assertTrue($this->add_to_cart($this->a_product(), 'subscription', 'week:2'));
+
+		$this->assertFalse($this->checkout_errors('hey_okoskabet_shipping_shed:3')->has_errors(), 'the locker is run');
+		$this->assertTrue($this->checkout_errors('hey_okoskabet_shipping_home:4')->has_errors(), 'home delivery is not');
+		$this->assertTrue($this->checkout_errors('flat_rate:1')->has_errors(), 'nor is the shop\'s own shipping');
+	}
+
+	public function test_a_one_time_purchase_is_never_refused_for_its_delivery(): void
+	{
+		$this->assertTrue($this->add_to_cart($this->a_product(), 'once'));
+
+		$this->assertFalse($this->checkout_errors('flat_rate:1')->has_errors());
+	}
+
+	public function test_a_coupon_on_the_first_order_is_not_charged_again_on_every_delivery(): void
+	{
+		$order = $this->an_order_with_a_subscription();
+		foreach ($order->get_items() as $line) {
+			$line->set_total('150');
+			$line->set_taxes(array('subtotal' => array(1 => '45'), 'total' => array(1 => '37.50')));
+			$line->save();
+		}
+
+		$lines = oko_engine_order_lines(wc_get_order($order->get_id()));
+		$this->assertSame('112.50', $lines['week:2'][0]['unit_price']);
+	}
+
+	public function test_the_next_delivery_is_the_one_after_the_orders_own(): void
+	{
+		$deliveries = array(
+			array('delivery_date' => '2026-10-23', 'shipment_reference' => '1001'),
+			array('delivery_date' => '2026-11-06', 'shipment_reference' => null),
+		);
+
+		$this->assertSame('2026-11-06', oko_engine_next_delivery_date($deliveries, '1001'));
+		$this->assertSame('', oko_engine_next_delivery_date(array(), '1001'));
+	}
+
+	public function test_what_okoskabet_found_wrong_is_on_the_note(): void
+	{
+		$this->create_answer = array(422, array('error' => 'invalid', 'errors' => array('address' => array('must match only 1 address'))));
+		$order               = $this->paid($this->an_order_with_a_subscription());
+
+		$this->assertStringContainsString('address: must match only 1 address', implode("\n", $this->notes($order)));
+	}
+
+	public function test_against_staging_the_subscription_is_created_without_a_card(): void
+	{
+		$order = $this->paid($this->an_order_with_a_subscription());
+
+		$creates = $this->creates();
+		$this->assertCount(1, $creates);
+		$body = $creates[0]['body'];
+		$this->assertSame('woo-' . $order->get_id() . '-week-2', $body['reference']);
+		$this->assertSame('week:2', $body['rhythm']);
+		$this->assertSame(array('type' => 'shed_reservation', 'weekday' => 5, 'shed_id' => '42'), $body['delivery']);
+		$this->assertSame('kunde@example.org', $body['customer']['email']);
+		$this->assertSame(array('shipment_reference' => oko_shipment_reference($order)), $body['first_delivery']);
+		$this->assertSame('112.50', $body['lines'][0]['unit_price'], '(180 + 45) / 2, tax included');
+		$this->assertSame(2, $body['lines'][0]['quantity']);
+		$this->assertArrayNotHasKey('payment', $body);
+
+		$this->assertSame(array('week:2' => array('id' => 77, 'merchant' => 'default')), $order->get_meta(OKO_ENGINE_ORDER_META, true));
+		$this->assertSame(array(77 => 'default'), oko_engine_customer_subscription_refs($order->get_customer_id()));
+		$this->assertStringContainsString('#77', implode("\n", $this->notes($order)));
+	}
+
+	public function test_the_card_frisbii_saved_goes_with_it(): void
+	{
+		$this->account(false);
+		$order = $this->an_order_with_a_subscription();
+		$order->update_meta_data('_reepay_token', 'ca_1234abcd');
+		$order->update_meta_data('_reepay_customer', 'cust-9');
+		$order->save();
+		$this->paid($order);
+
+		$this->assertSame(
+			array('provider' => 'frisbii', 'source' => 'ca_1234abcd', 'customer_handle' => 'cust-9'),
+			$this->creates()[0]['body']['payment']
+		);
+	}
+
+	public function test_against_production_without_a_card_nothing_is_sent_and_the_order_says_why_once(): void
+	{
+		$this->account(false);
+		$order = $this->paid($this->an_order_with_a_subscription());
+		$order = $this->paid($order);
+
+		$this->assertSame(array(), $this->creates());
+		$this->assertSame(array('week:2' => array('error' => 'no_card')), $order->get_meta(OKO_ENGINE_ORDER_META, true));
+		$this->assertCount(1, array_filter($this->notes($order), static function (string $note): bool {
+			return strpos($note, 'no_card') !== false;
+		}));
+	}
+
+	public function test_a_subscription_created_is_never_sent_again(): void
+	{
+		$order = $this->paid($this->an_order_with_a_subscription());
+		oko_engine_after_status($order->get_id(), 'processing', 'completed', $order);
+		oko_engine_send_by_hand(wc_get_order($order->get_id()));
+
+		$this->assertCount(1, $this->creates());
+	}
+
+	public function test_a_refusal_is_noted_once_and_again_when_sent_by_hand(): void
+	{
+		$this->create_answer = array(409, array('error' => 'delivery_differs'));
+		$order               = $this->paid($this->an_order_with_a_subscription());
+		$order               = $this->paid($order);
+
+		$refusals = static function (array $notes): int {
+			return count(array_filter($notes, static function (string $note): bool {
+				return strpos($note, 'delivery_differs') !== false;
+			}));
+		};
+		$this->assertSame(1, $refusals($this->notes($order)));
+
+		oko_engine_send_by_hand($order);
+		$this->assertSame(2, $refusals($this->notes($order)));
+		$this->assertCount(3, $this->creates());
+	}
+
+	public function test_before_the_first_shipment_is_there_it_waits_and_tries_again(): void
+	{
+		$this->create_answer = array(422, array('error' => 'first_delivery_not_found'));
+		$order               = $this->paid($this->an_order_with_a_subscription());
+
+		$this->assertSame(1, (int) $order->get_meta(OKO_ENGINE_TRIES_META, true));
+		$this->assertNotFalse(wp_next_scheduled('oko_engine_send_again', array($order->get_id())));
+		$this->assertEmpty($order->get_meta(OKO_ENGINE_ORDER_META, true), 'nothing noted while it waits');
+
+		wp_clear_scheduled_hook('oko_engine_send_again', array($order->get_id()));
+	}
+
+	public function test_one_order_holds_one_rhythm(): void
+	{
+		$product = $this->a_product();
+		$this->assertTrue($this->add_to_cart($product, 'subscription', 'week:2'));
+		$this->assertTrue($this->add_to_cart($this->a_product(), 'subscription', 'week:2'), 'the same rhythm again is fine');
+		$this->assertFalse($this->add_to_cart($product, 'subscription', 'month:1'), 'another rhythm is not');
+		$this->assertTrue($this->add_to_cart($product, 'once'), 'nor is a one-time purchase stopped');
+	}
+
+	public function test_the_block_checkout_refuses_a_delivery_the_engine_does_not_run_once_one_is_chosen(): void
+	{
+		$this->assertTrue($this->add_to_cart($this->a_product(), 'subscription', 'week:2'));
+
+		WC()->session->set('chosen_shipping_methods', array());
+		$errors = new \WP_Error();
+		oko_engine_check_delivery_type_in_blocks($errors);
+		$this->assertFalse($errors->has_errors(), 'nothing chosen yet');
+
+		WC()->session->set('chosen_shipping_methods', array('hey_okoskabet_shipping_home:4'));
+		oko_engine_check_delivery_type_in_blocks($errors);
+		$this->assertTrue($errors->has_errors());
+	}
+
+	public function test_a_cancelled_order_cancels_its_subscription(): void
+	{
+		$order = $this->paid($this->an_order_with_a_subscription());
+		oko_engine_after_status($order->get_id(), 'processing', 'cancelled', $order);
+
+		$cancels = array_filter($this->calls, static function (array $call): bool {
+			return $call['method'] === 'POST' && substr($call['url'], -strlen('/api/v1/subscriptions/77/cancel')) === '/api/v1/subscriptions/77/cancel';
+		});
+		$this->assertCount(1, $cancels);
+		$this->assertStringContainsString('#77) is cancelled too', implode("\n", $this->notes($order)));
+	}
+
+	public function test_a_refunded_order_leaves_the_subscription_running_and_says_so(): void
+	{
+		$order = $this->paid($this->an_order_with_a_subscription());
+		$calls = count($this->calls);
+		oko_engine_after_status($order->get_id(), 'processing', 'refunded', $order);
+
+		$this->assertCount($calls, $this->calls, 'nothing asked of Økoskabet');
+		$this->assertStringContainsString('#77) still runs', implode("\n", $this->notes($order)));
+	}
+
+	public function test_a_frisbii_order_whose_card_is_not_there_yet_waits_for_it(): void
+	{
+		$this->account(false);
+		$order = $this->an_order_with_a_subscription();
+		$order->set_payment_method('reepay_checkout');
+		$order->save();
+		$order = $this->paid($order);
+
+		$this->assertSame(array(), $this->creates());
+		$this->assertSame(1, (int) $order->get_meta(OKO_ENGINE_TRIES_META, true));
+		$this->assertNotFalse(wp_next_scheduled('oko_engine_send_again', array($order->get_id())));
+		wp_clear_scheduled_hook('oko_engine_send_again', array($order->get_id()));
+
+		$order->update_meta_data('_reepay_token', 'ca_late');
+		$order->save();
+		oko_engine_send_again($order->get_id());
+		$this->assertSame('ca_late', $this->creates()[0]['body']['payment']['source']);
+	}
+
+	public function test_the_card_is_one_of_frisbiis_list(): void
+	{
+		$order = wc_create_order();
+		$order->update_meta_data('_reepay_token', 'ca_first, ca_second');
+		$this->assertSame('ca_first', oko_engine_card($order));
+
+		$order->update_meta_data('_reepay_token', '');
+		$this->assertSame('', oko_engine_card($order));
+	}
+
+	public function test_an_order_with_no_okoskabet_delivery_is_not_sent(): void
+	{
+		$order = $this->an_order_with_a_subscription();
+		$order->delete_meta_data('_billing_okoskabet_delivery_date');
+		$order->save();
+		$order = $this->paid($order);
+
+		$this->assertSame(array(), $this->creates());
+		$this->assertSame(array('week:2' => array('error' => 'no_delivery')), $order->get_meta(OKO_ENGINE_ORDER_META, true));
+	}
+
+	public function test_an_order_without_a_subscription_is_left_alone(): void
+	{
+		$order = $this->an_order_with_a_subscription();
+		foreach ($order->get_items() as $line) {
+			$line->delete_meta_data('_' . OKO_ENGINE_RHYTHM_KEY);
+			$line->save();
+		}
+		$this->paid(wc_get_order($order->get_id()));
+
+		$this->assertSame(array(), $this->calls);
+	}
+
+	public function test_a_home_delivery_address_in_the_registers_parts(): void
+	{
+		$order = wc_create_order();
+		$order->set_shipping_first_name('Kim');
+		$order->set_shipping_last_name('Hansen');
+		$order->set_shipping_address_1('Eksempelvej 12B, 1. tv');
+		$order->set_shipping_postcode('8000');
+		$order->set_shipping_city('Aarhus C');
+
+		$address = oko_engine_address($order);
+		$this->assertSame('Eksempelvej', $address['street_name']);
+		$this->assertSame('12B', $address['house_number']);
+		$this->assertSame('1. tv', $address['floor']);
+		$this->assertSame('8000', $address['postal_code']);
+		$this->assertSame('Kim Hansen', $address['recipient_name']);
+	}
+}
