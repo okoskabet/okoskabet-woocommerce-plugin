@@ -671,4 +671,30 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 		$this->assertStringNotContainsString('is skipped', $html);
 		$this->assertStringContainsString('value="resume"', $html);
 	}
+
+	public function test_a_cancelled_subscription_shows_no_deliveries_ahead(): void
+	{
+		$user = self::factory()->user->create(array('role' => 'customer'));
+		update_user_meta($user, OKO_ENGINE_USER_META, array(77 => 'default'));
+		wp_set_current_user($user);
+		$this->subscription_answer = array(
+			'id'         => 77,
+			'status'     => 'ended',
+			'rhythm'     => array('value' => 'week:2'),
+			'lines'      => array(),
+			'deliveries' => array(
+				array('id' => 1, 'status' => 'booked', 'delivery_date' => '2026-12-07'),
+				array('id' => 2, 'status' => 'skipped', 'delivery_date' => '2026-12-21'),
+			),
+		);
+
+		ob_start();
+		oko_engine_render_account();
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString('Cancelled', $html);
+		$this->assertStringNotContainsString('Next delivery', $html);
+		$this->assertStringNotContainsString('is skipped', $html);
+		$this->assertStringNotContainsString('<form', $html);
+	}
 }

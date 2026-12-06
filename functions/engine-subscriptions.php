@@ -1194,10 +1194,11 @@ function oko_engine_render_account(): void
 		// that can still be skipped or brought back: a planned or skipped one.
 		// After a checkout the next is the order's own, already booked, so the
 		// one to skip is the one after it. While paused, the deliveries ahead
-		// stand skipped for the pause, and "Start again" is the button.
+		// stand skipped for the pause, and "Start again" is the button. A
+		// cancelled one has no deliveries ahead, whatever runs it still lists.
 		$next      = null;
 		$skippable = null;
-		foreach ((array) ($subscription['deliveries'] ?? array()) as $delivery) {
+		foreach ($status === 'ended' ? array() : (array) ($subscription['deliveries'] ?? array()) as $delivery) {
 			if (! is_array($delivery) || in_array($delivery['status'] ?? '', array('delivered', 'failed'), true)) {
 				continue;
 			}
