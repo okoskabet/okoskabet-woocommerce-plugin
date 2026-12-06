@@ -2854,11 +2854,15 @@ msgid "The delivery %s is skipped."
 msgstr ""
 
 #: functions/engine-subscriptions.php
-msgid "Deliver it after all"
+#. translators: %s: a date.
+#, php-format
+msgid "Deliver %s after all"
 msgstr ""
 
 #: functions/engine-subscriptions.php
-msgid "Skip the next delivery"
+#. translators: %s: a date.
+#, php-format
+msgid "Skip the delivery %s"
 msgstr ""
 
 #: functions/engine-subscriptions.php

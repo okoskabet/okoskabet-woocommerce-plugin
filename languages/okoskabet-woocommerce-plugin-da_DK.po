@@ -2195,12 +2195,16 @@ msgid "The delivery %s is skipped."
 msgstr "Leveringen %s er sprunget over."
 
 #: functions/engine-subscriptions.php
-msgid "Deliver it after all"
-msgstr "Lever den alligevel"
+#. translators: %s: a date.
+#, php-format
+msgid "Deliver %s after all"
+msgstr "Lever %s alligevel"
 
 #: functions/engine-subscriptions.php
-msgid "Skip the next delivery"
-msgstr "Spring næste levering over"
+#. translators: %s: a date.
+#, php-format
+msgid "Skip the delivery %s"
+msgstr "Spring leveringen %s over"
 
 #: functions/engine-subscriptions.php
 msgid "Change rhythm"

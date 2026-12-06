@@ -19,6 +19,9 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 	/** @var array{0:int,1:array<string,mixed>} What a POST to /subscriptions answers. */
 	private array $create_answer = array(201, array('id' => 77, 'deliveries' => array(array('delivery_date' => '2026-11-06'))));
 
+	/** @var array<string,mixed> What a GET of one subscription answers. */
+	private array $subscription_answer = array();
+
 	public function setUp(): void
 	{
 		parent::setUp();
@@ -78,6 +81,9 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 		}
 		if (strpos($url, '/api/v1/shipments') !== false) {
 			return $this->answer($method === 'POST' ? 201 : 200, array());
+		}
+		if ($method === 'GET' && preg_match('#/api/v1/subscriptions/\d+$#', $url)) {
+			return $this->answer(200, $this->subscription_answer);
 		}
 
 		return $this->answer(200, array());
@@ -580,5 +586,41 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 		$this->assertSame('1. tv', $address['floor']);
 		$this->assertSame('8000', $address['postal_code']);
 		$this->assertSame('Kim Hansen', $address['recipient_name']);
+	}
+
+	public function test_a_new_customer_can_make_the_account_a_subscription_needs_at_checkout(): void
+	{
+		update_option('woocommerce_enable_signup_and_login_from_checkout', 'no');
+		$this->assertFalse(WC()->checkout()->is_registration_enabled());
+
+		WC()->cart->add_to_cart($this->a_product()->get_id(), 1, 0, array(), array(OKO_ENGINE_RHYTHM_KEY => 'week:2'));
+
+		$this->assertTrue(WC()->checkout()->is_registration_required());
+		$this->assertTrue(WC()->checkout()->is_registration_enabled());
+	}
+
+	public function test_the_customer_can_skip_the_delivery_after_the_one_already_booked(): void
+	{
+		$user = self::factory()->user->create(array('role' => 'customer'));
+		update_user_meta($user, OKO_ENGINE_USER_META, array(77 => 'default'));
+		wp_set_current_user($user);
+		$this->subscription_answer = array(
+			'id'         => 77,
+			'status'     => 'active',
+			'rhythm'     => array('value' => 'week:2'),
+			'lines'      => array(array('title' => 'Grøntkasse', 'quantity' => 1)),
+			'deliveries' => array(
+				array('id' => 1, 'status' => 'booked', 'delivery_date' => '2026-12-07'),
+				array('id' => 2, 'status' => 'planned', 'delivery_date' => '2026-12-21'),
+			),
+		);
+
+		ob_start();
+		oko_engine_render_account();
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString('Next delivery Monday 7 December.', $html);
+		$this->assertStringContainsString('name="delivery" value="2"', $html);
+		$this->assertStringContainsString('value="skip">Skip the delivery 21 December</button>', $html);
 	}
 }

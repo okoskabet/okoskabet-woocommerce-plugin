@@ -1190,16 +1190,22 @@ function oko_engine_render_account(): void
 		$id      = (int) $subscription['id'];
 		$status = (string) ($subscription['status'] ?? '');
 		$rhythm = (string) ($subscription['rhythm']['value'] ?? '');
-		// The next box on its way, whatever state it is in. Only a planned or
-		// skipped one can still be skipped or brought back.
-		$next = null;
+		// The next box on its way, whatever state it is in, and the first one
+		// that can still be skipped or brought back: a planned or skipped one.
+		// After a checkout the next is the order's own, already booked, so the
+		// one to skip is the one after it.
+		$next      = null;
+		$skippable = null;
 		foreach ((array) ($subscription['deliveries'] ?? array()) as $delivery) {
-			if (is_array($delivery) && ! in_array($delivery['status'] ?? '', array('delivered', 'failed'), true)) {
-				$next = $delivery;
+			if (! is_array($delivery) || in_array($delivery['status'] ?? '', array('delivered', 'failed'), true)) {
+				continue;
+			}
+			$next = $next ?? $delivery;
+			if (in_array($delivery['status'] ?? '', array('planned', 'skipped'), true)) {
+				$skippable = $delivery;
 				break;
 			}
 		}
-		$can_skip = $next && in_array($next['status'] ?? '', array('planned', 'skipped'), true);
 		?>
 		<section class="okoskabet-subscription">
 			<h3><?php
@@ -1211,25 +1217,32 @@ function oko_engine_render_account(): void
 					<li><?php echo esc_html((string) ($line['title'] ?? '')); ?> × <?php echo (int) ($line['quantity'] ?? 0); ?></li>
 				<?php endforeach; ?>
 			</ul>
-			<?php if ($next) : ?>
+			<?php if ($next && $next['status'] !== 'skipped') : ?>
 				<p><?php
-					$day = oko_engine_date((string) $next['delivery_date'], true);
-					echo esc_html($next['status'] === 'skipped'
-						/* translators: %s: a date. */
-						? sprintf(__('The delivery %s is skipped.', O_TEXTDOMAIN), $day)
-						/* translators: %s: a date. */
-						: sprintf(__('Next delivery %s.', O_TEXTDOMAIN), $day));
+					/* translators: %s: a date. */
+					echo esc_html(sprintf(__('Next delivery %s.', O_TEXTDOMAIN), oko_engine_date((string) $next['delivery_date'], true)));
+				?></p>
+			<?php endif; ?>
+			<?php if ($skippable && $skippable['status'] === 'skipped') : ?>
+				<p><?php
+					/* translators: %s: a date. */
+					echo esc_html(sprintf(__('The delivery %s is skipped.', O_TEXTDOMAIN), oko_engine_date((string) $skippable['delivery_date'], true)));
 				?></p>
 			<?php endif; ?>
 			<?php if ($status !== 'ended') : ?>
-				<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+				<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:flex;flex-wrap:wrap;gap:.5em;align-items:center;">
 					<?php wp_nonce_field('okoskabet_subscription_' . $id); ?>
 					<input type="hidden" name="action" value="okoskabet_subscription">
 					<input type="hidden" name="id" value="<?php echo (int) $id; ?>">
-					<?php if ($can_skip) : ?>
-						<input type="hidden" name="delivery" value="<?php echo (int) $next['id']; ?>">
-						<button type="submit" class="button" name="do" value="<?php echo $next['status'] === 'skipped' ? 'unskip' : 'skip'; ?>"><?php
-							echo esc_html($next['status'] === 'skipped' ? __('Deliver it after all', O_TEXTDOMAIN) : __('Skip the next delivery', O_TEXTDOMAIN));
+					<?php if ($skippable) : ?>
+						<input type="hidden" name="delivery" value="<?php echo (int) $skippable['id']; ?>">
+						<button type="submit" class="button" name="do" value="<?php echo $skippable['status'] === 'skipped' ? 'unskip' : 'skip'; ?>"><?php
+							$day = oko_engine_date((string) $skippable['delivery_date']);
+							echo esc_html($skippable['status'] === 'skipped'
+								/* translators: %s: a date. */
+								? sprintf(__('Deliver %s after all', O_TEXTDOMAIN), $day)
+								/* translators: %s: a date. */
+								: sprintf(__('Skip the delivery %s', O_TEXTDOMAIN), $day));
 						?></button>
 					<?php endif; ?>
 					<?php if (count($offered) > 1 && isset($offered[$rhythm])) : ?>
