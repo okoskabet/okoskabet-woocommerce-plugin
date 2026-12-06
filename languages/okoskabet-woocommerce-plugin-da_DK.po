@@ -2327,3 +2327,17 @@ msgstr "Ordren er refunderet. Dens abonnement hos Økoskabet (#%d) kører stadig
 #: functions/engine-subscriptions.php
 msgid "One order can hold one subscription rhythm. Remove the products with the other rhythm, or order them separately."
 msgstr "En ordre kan kun have én abonnementsrytme. Fjern varerne med den anden rytme, eller bestil dem for sig."
+
+#: functions/engine-subscriptions.php
+#. translators: %d: the engine's id.
+#, php-format
+msgid "The order was completed before it was cancelled. Its subscription with Økoskabet (#%d) still runs: cancel it in Økoskabet's backoffice if it should stop."
+msgstr "Ordren var gennemført, før den blev annulleret. Dens abonnement hos Økoskabet (#%d) kører videre: opsig det i Økoskabets backoffice, hvis det skal stoppe."
+
+#: functions/engine-subscriptions.php
+msgid "Økoskabet already has a subscription with this reference for another customer; a copy of the shop may be using the same API key"
+msgstr "Økoskabet har allerede et abonnement med denne reference til en anden kunde; måske bruger en kopi af butikken samme API-nøgle"
+
+#: functions/engine-subscriptions.php
+msgid "Not all of your subscriptions could be fetched from Økoskabet just now. Try again in a moment."
+msgstr "Ikke alle dine abonnementer kunne hentes fra Økoskabet lige nu. Prøv igen om lidt."

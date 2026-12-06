@@ -263,10 +263,19 @@ function oko_engine_product_takes_subscription($product): bool
 		&& oko_engine_can_save_card(oko_engine_product_merchant($holder->get_id()));
 }
 
-/** The rhythm a cart item is bought with, or '' for once. */
+/**
+ * The rhythm a cart item is bought with, or '' for once.
+ *
+ * Only while the shop still sells the product so: a cart kept from before the
+ * setting was switched off or the tick taken off the product is a one-time
+ * purchase at the full price, not a discount and a saved card for a
+ * subscription that is never created.
+ */
 function oko_engine_cart_item_rhythm(array $item): string
 {
-	return is_string($item[OKO_ENGINE_RHYTHM_KEY] ?? null) ? $item[OKO_ENGINE_RHYTHM_KEY] : '';
+	$rhythm = is_string($item[OKO_ENGINE_RHYTHM_KEY] ?? null) ? $item[OKO_ENGINE_RHYTHM_KEY] : '';
+
+	return $rhythm !== '' && oko_engine_product_takes_subscription($item['data'] ?? null) ? $rhythm : '';
 }
 
 /** Is there a subscription in the cart? */
@@ -515,7 +524,8 @@ add_filter('woocommerce_available_payment_gateways', 'oko_engine_card_gateway_on
  */
 function oko_engine_card_gateway_only($gateways)
 {
-	if (! is_array($gateways) || is_admin() || ! oko_engine_cart_has_subscription() || ! oko_engine_requires_card(oko_engine_cart_merchant())) {
+	// The pay-for-order page pays an order of its own, not the visitor's cart.
+	if (! is_array($gateways) || is_admin() || is_checkout_pay_page() || ! oko_engine_cart_has_subscription() || ! oko_engine_requires_card(oko_engine_cart_merchant())) {
 		return $gateways;
 	}
 
@@ -756,6 +766,7 @@ function oko_engine_error_text(string $code): string
 		'no_answer'                  => __('Økoskabet did not answer; send it again', O_TEXTDOMAIN),
 		'no_card'                    => __('the order was not paid with Flatpay (Frisbii) by card, so there is no saved card to charge', O_TEXTDOMAIN),
 		'no_delivery'                => __('the order has no Økoskabet delivery with a date', O_TEXTDOMAIN),
+		'reference_taken'            => __('Økoskabet already has a subscription with this reference for another customer; a copy of the shop may be using the same API key', O_TEXTDOMAIN),
 	);
 
 	return $texts[$code] ?? __('Økoskabet refused it', O_TEXTDOMAIN);
@@ -774,8 +785,12 @@ function oko_engine_after_status($order_id, $old_status, $new_status, $order): v
 
 	if (in_array($new_status, array('processing', 'completed'), true)) {
 		oko_engine_send_subscriptions($order);
-	} elseif ($new_status === 'cancelled') {
+	} elseif ($new_status === 'cancelled' && $old_status !== 'completed') {
 		oko_engine_cancel_subscriptions($order);
+	} elseif ($new_status === 'cancelled') {
+		// A completed order cancelled later is a tidy-up, not the customer
+		// changing their mind: the subscription has run on from it since.
+		oko_engine_note_still_running($order, true);
 	} elseif ($new_status === 'refunded') {
 		oko_engine_note_still_running($order);
 	}
@@ -815,13 +830,19 @@ function oko_engine_cancel_subscriptions(\WC_Order $order): void
  * A refund is the shop's own matter — a damaged box is refunded, and the
  * subscription goes on — so it is only said that the subscription runs.
  */
-function oko_engine_note_still_running(\WC_Order $order): void
+function oko_engine_note_still_running(\WC_Order $order, bool $cancelled_after_completed = false): void
 {
 	foreach (oko_engine_sent($order) as $entry) {
 		$id = (int) ($entry['id'] ?? 0);
 		if ($id > 0) {
-			/* translators: %d: the engine's id. */
-			$order->add_order_note(sprintf(__('The order is refunded. Its subscription with Økoskabet (#%d) still runs: cancel the order, or cancel the subscription in Økoskabet\'s backoffice, if it should stop.', O_TEXTDOMAIN), $id));
+			$order->add_order_note(sprintf(
+				$cancelled_after_completed
+					/* translators: %d: the engine's id. */
+					? __('The order was completed before it was cancelled. Its subscription with Økoskabet (#%d) still runs: cancel it in Økoskabet\'s backoffice if it should stop.', O_TEXTDOMAIN)
+					/* translators: %d: the engine's id. */
+					: __('The order is refunded. Its subscription with Økoskabet (#%d) still runs: cancel the order, or cancel the subscription in Økoskabet\'s backoffice, if it should stop.', O_TEXTDOMAIN),
+				$id
+			));
 		}
 	}
 }
@@ -832,7 +853,9 @@ add_action('oko_engine_send_again', 'oko_engine_send_again');
 function oko_engine_send_again($order_id): void
 {
 	$order = wc_get_order((int) $order_id);
-	if ($order instanceof \WC_Order) {
+	// Only an order still paid for: one refunded or cancelled while it waited
+	// is no subscription.
+	if ($order instanceof \WC_Order && $order->has_status(array('processing', 'completed'))) {
 		oko_engine_send_subscriptions($order);
 	}
 }
@@ -872,11 +895,21 @@ function oko_engine_paid_with_frisbii(\WC_Order $order): bool
 }
 
 /**
+ * This site, in the subscription's reference: a copy of the shop on another
+ * address that sends its own order 1001 is not taken for this one's.
+ */
+function oko_engine_site(): string
+{
+	return strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST));
+}
+
+/**
  * Create the order's subscriptions in the engine, once each.
  *
- * Sending again is safe: the reference is the order and the rhythm, and the
- * engine answers an existing reference with the subscription it already has.
- * A rhythm already created is not asked about again either.
+ * Sending again is safe: the reference is the site, the order and the
+ * rhythm, and the engine answers an existing reference with the subscription
+ * it already has — taken only when it is this order's customer's. A rhythm
+ * already created is not asked about again either.
  */
 function oko_engine_send_subscriptions(\WC_Order $order): void
 {
@@ -908,7 +941,7 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 
 		if ($error === '') {
 			$body = array(
-				'reference'      => sprintf('woo-%d-%s', $order->get_id(), str_replace(':', '-', $rhythm)),
+				'reference'      => sprintf('woo-%s-%d-%s', oko_engine_site(), $order->get_id(), str_replace(':', '-', $rhythm)),
 				'customer'       => array(
 					'email'      => $order->get_billing_email(),
 					'first_name' => $order->get_billing_first_name(),
@@ -935,6 +968,14 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 			$response = oko_engine_request($merchant, 'POST', '/api/v1/subscriptions', $body);
 			$error    = $response['error'];
 			$details  = oko_engine_refusal_details($response['body']);
+
+			// Økoskabet answers a reference it knows with the subscription it
+			// has. One that is another customer's is never this order's: a copy
+			// of the shop on the same key counts its orders from the same number.
+			$theirs = strtolower(trim((string) ($response['body']['customer']['email'] ?? '')));
+			if ($error === '' && $theirs !== strtolower(trim($order->get_billing_email()))) {
+				$error = 'reference_taken';
+			}
 		}
 
 		if ($error === '') {
@@ -956,7 +997,10 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 
 		// The order is not booked with Økoskabet yet, or Frisbii has not put the
 		// card on it yet: its token can come after the status. Wait, a while.
-		$waits = $error === 'first_delivery_not_found' || ($error === 'no_card' && oko_engine_paid_with_frisbii($order));
+		// Nor when Økoskabet did not answer, or could not look the address up.
+		$waits = in_array($error, array('first_delivery_not_found', 'no_answer', 'address_lookup_unavailable'), true)
+			|| strpos($error, 'http_5') === 0
+			|| ($error === 'no_card' && oko_engine_paid_with_frisbii($order));
 		$tries = (int) $order->get_meta(OKO_ENGINE_TRIES_META, true);
 		if ($waits && $tries < OKO_ENGINE_MOST_TRIES) {
 			$order->update_meta_data(OKO_ENGINE_TRIES_META, $tries + 1);
@@ -972,7 +1016,7 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 			$sent[$rhythm] = array('error' => $error);
 			$changed       = true;
 			$order->add_order_note(sprintf(
-				in_array($error, array('no_card', 'no_delivery'), true)
+				in_array($error, array('no_card', 'no_delivery', 'reference_taken'), true)
 					/* translators: 1: the rhythm, 2: why, 3: Økoskabet's code. */
 					? __('Subscription %1$s cannot be created with Økoskabet from this order: %2$s (%3$s).', O_TEXTDOMAIN)
 					/* translators: 1: the rhythm, 2: why, 3: Økoskabet's code. */
@@ -1089,7 +1133,7 @@ function oko_engine_flush_rewrite_once(): void
 	// Kept as 'off' rather than deleted: an option that is there is
 	// autoloaded, one that is not is a query on every request.
 	if (! oko_engine_subscriptions_on()) {
-		if (get_option('oko_engine_account_endpoint', 'off') !== 'off') {
+		if (get_option('oko_engine_account_endpoint') !== 'off') {
 			update_option('oko_engine_account_endpoint', 'off', true);
 		}
 		return;
@@ -1156,6 +1200,10 @@ function oko_engine_customer_subscriptions(int $user_id): array
 	foreach (oko_engine_customer_subscription_refs($user_id) as $id => $merchant_id) {
 		$merchant = o_get_merchant($merchant_id !== '' ? $merchant_id : null);
 		$response = oko_engine_request($merchant, 'GET', '/api/v1/subscriptions/' . $id, null, 8);
+		if ($response['status'] === 0) {
+			// Not answering: the next would not either, and each waits.
+			break;
+		}
 		if ($response['status'] === 200 && (int) ($response['body']['id'] ?? 0) === $id) {
 			$found[] = $response['body'] + array('merchant' => $merchant_id);
 		}
@@ -1173,9 +1221,15 @@ add_action('woocommerce_account_' . OKO_ENGINE_ACCOUNT_ENDPOINT . '_endpoint', '
 /** The customer's subscriptions, with what they can do about each. */
 function oko_engine_render_account(): void
 {
-	$subscriptions = oko_engine_customer_subscriptions(get_current_user_id());
+	$user_id       = get_current_user_id();
+	$subscriptions = oko_engine_customer_subscriptions($user_id);
+	if (count($subscriptions) < count(oko_engine_customer_subscription_refs($user_id))) {
+		echo '<p>' . esc_html__('Not all of your subscriptions could be fetched from Økoskabet just now. Try again in a moment.', O_TEXTDOMAIN) . '</p>';
+	}
 	if (! $subscriptions) {
-		echo '<p>' . esc_html__('You have no subscriptions.', O_TEXTDOMAIN) . '</p>';
+		if (! oko_engine_customer_subscription_refs($user_id)) {
+			echo '<p>' . esc_html__('You have no subscriptions.', O_TEXTDOMAIN) . '</p>';
+		}
 		return;
 	}
 

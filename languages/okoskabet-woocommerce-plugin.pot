@@ -2986,3 +2986,17 @@ msgstr ""
 #: functions/engine-subscriptions.php
 msgid "One order can hold one subscription rhythm. Remove the products with the other rhythm, or order them separately."
 msgstr ""
+
+#: functions/engine-subscriptions.php
+#. translators: %d: the engine's id.
+#, php-format
+msgid "The order was completed before it was cancelled. Its subscription with Økoskabet (#%d) still runs: cancel it in Økoskabet's backoffice if it should stop."
+msgstr ""
+
+#: functions/engine-subscriptions.php
+msgid "Økoskabet already has a subscription with this reference for another customer; a copy of the shop may be using the same API key"
+msgstr ""
+
+#: functions/engine-subscriptions.php
+msgid "Not all of your subscriptions could be fetched from Økoskabet just now. Try again in a moment."
+msgstr ""
