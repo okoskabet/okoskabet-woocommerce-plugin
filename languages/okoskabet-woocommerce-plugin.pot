@@ -2914,3 +2914,37 @@ msgid ""
 "account → Subscriptions. Not for products sold with WooCommerce "
 "Subscriptions."
 msgstr ""
+
+#: functions/engine-subscriptions.php
+msgid "every day"
+msgstr ""
+
+#: functions/engine-subscriptions.php
+#. translators: %d: how many days between deliveries, 2 or more.
+#, php-format
+msgid "every %d days"
+msgstr ""
+
+#: functions/engine-subscriptions.php
+#. translators: PHP date format for a date with its weekday, e.g. "Friday 12 December".
+msgctxt "subscription date with weekday"
+msgid "l j F"
+msgstr ""
+
+#: functions/engine-subscriptions.php
+#. translators: PHP date format for a date, e.g. "12 December".
+msgctxt "subscription date"
+msgid "j F"
+msgstr ""
+
+#: functions/engine-subscriptions.php
+msgid "A subscription cannot be delivered this way. Choose another of Økoskabet's deliveries, or buy the products once."
+msgstr ""
+
+#: functions/engine-subscriptions.php
+msgid "Økoskabet refused the details"
+msgstr ""
+
+#: functions/engine-subscriptions.php
+msgid "the first shipment cannot be the subscription's first delivery"
+msgstr ""

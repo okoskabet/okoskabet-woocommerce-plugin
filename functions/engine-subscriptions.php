@@ -131,18 +131,18 @@ function oko_engine_request(array $merchant, string $method, string $path, ?arra
  * so a checkout is not slowed by asking again on every page. No rhythms means
  * no subscription can be bought.
  *
- * @return array{rhythms:array<string,string>, discount:int}
+ * @return array{rhythms:array<string,string>, discount:int, types:string[]}
  */
 function oko_engine_offer(?array $merchant = null): array
 {
 	$merchant = $merchant ?? o_get_merchant();
 	$key      = 'oko_engine_offer_' . md5((string) ($merchant['id'] ?? '') . '|' . (string) ($merchant['api_key'] ?? ''));
 	$cached   = get_transient($key);
-	if (is_array($cached) && isset($cached['rhythms'], $cached['discount'])) {
+	if (is_array($cached) && isset($cached['rhythms'], $cached['discount'], $cached['types'])) {
 		return $cached;
 	}
 
-	$offer    = array('rhythms' => array(), 'discount' => 0);
+	$offer    = array('rhythms' => array(), 'discount' => 0, 'types' => array());
 	$response = oko_engine_request($merchant, 'GET', '/api/v1/subscriptions/offer');
 	if ($response['status'] === 200) {
 		foreach ((array) ($response['body']['rhythms'] ?? array()) as $rhythm) {
@@ -153,6 +153,7 @@ function oko_engine_offer(?array $merchant = null): array
 			}
 		}
 		$offer['discount'] = max(0, min(100, (int) ($response['body']['discount_percent'] ?? 0)));
+		$offer['types']    = array_values(array_filter(array_map('strval', (array) ($response['body']['delivery_types'] ?? array()))));
 	}
 
 	set_transient($key, $offer, $offer['rhythms'] ? HOUR_IN_SECONDS : 5 * MINUTE_IN_SECONDS);
@@ -162,21 +163,50 @@ function oko_engine_offer(?array $merchant = null): array
 
 /**
  * "every 2 weeks" for `week:2`, or '' for a value the engine does not write.
+ *
+ * Days, weeks and months, as the engine's `Okoskabet.Subscriptions.Rhythm`
+ * has them: a shop may offer every day or every other day.
  */
 function oko_engine_rhythm_label(string $value): string
 {
-	if (! preg_match('/\A(week|month):([1-9][0-9]?)\z/', $value, $parts)) {
+	if (! preg_match('/\A(day|week|month):([1-9][0-9]?)\z/', $value, $parts)) {
 		return '';
 	}
 
 	$count = (int) $parts[2];
-	if ($parts[1] === 'week') {
-		/* translators: %d: how many weeks between deliveries, 2 or more. */
-		return $count === 1 ? __('every week', O_TEXTDOMAIN) : sprintf(__('every %d weeks', O_TEXTDOMAIN), $count);
+	if ($parts[1] === 'day') {
+		if ($count === 1) {
+			return __('every day', O_TEXTDOMAIN);
+		}
+		/* translators: %d: how many days between deliveries, 2 or more. */
+		return sprintf(__('every %d days', O_TEXTDOMAIN), $count);
 	}
 
+	if ($parts[1] === 'week') {
+		if ($count === 1) {
+			return __('every week', O_TEXTDOMAIN);
+		}
+		/* translators: %d: how many weeks between deliveries, 2 or more. */
+		return sprintf(__('every %d weeks', O_TEXTDOMAIN), $count);
+	}
+
+	if ($count === 1) {
+		return __('every month', O_TEXTDOMAIN);
+	}
 	/* translators: %d: how many months between deliveries, 2 or more. */
-	return $count === 1 ? __('every month', O_TEXTDOMAIN) : sprintf(__('every %d months', O_TEXTDOMAIN), $count);
+	return sprintf(__('every %d months', O_TEXTDOMAIN), $count);
+}
+
+/** A date as the customer reads it, in the shop's language: "12 December". */
+function oko_engine_date(string $date, bool $with_weekday = false): string
+{
+	$format = $with_weekday
+		/* translators: PHP date format for a date with its weekday, e.g. "Friday 12 December". */
+		? _x('l j F', 'subscription date with weekday', O_TEXTDOMAIN)
+		/* translators: PHP date format for a date, e.g. "12 December". */
+		: _x('j F', 'subscription date', O_TEXTDOMAIN);
+
+	return (string) wp_date($format, (int) strtotime($date . ' 12:00'));
 }
 
 /**
@@ -462,6 +492,37 @@ function oko_engine_check_cart_rhythms(): void
 	}
 }
 
+/** The engine's name for each of the plugin's shipping methods. */
+const OKO_ENGINE_DELIVERY_TYPES = array(
+	'hey_okoskabet_shipping_shed'         => 'shed_reservation',
+	'hey_okoskabet_shipping_home'         => 'home_delivery',
+	'hey_okoskabet_shipping_store_pickup' => 'store_pickup',
+);
+
+add_action('woocommerce_after_checkout_validation', 'oko_engine_check_delivery_type', 10, 2);
+
+/**
+ * A subscription only with a delivery the engine runs for the shop.
+ *
+ * Asked before the customer pays, so nobody pays for a first box whose
+ * subscription Økoskabet would then refuse (`delivery_type_not_live`).
+ */
+function oko_engine_check_delivery_type($data, $errors): void
+{
+	if (! $errors instanceof \WP_Error || ! oko_engine_cart_has_subscription()) {
+		return;
+	}
+
+	$chosen = '';
+	foreach ((array) (WC()->session ? WC()->session->get('chosen_shipping_methods') : array()) as $rate_id) {
+		$chosen = (string) strtok((string) $rate_id, ':');
+	}
+
+	if (! in_array(OKO_ENGINE_DELIVERY_TYPES[$chosen] ?? '', oko_engine_offer()['types'], true)) {
+		$errors->add('okoskabet_subscription', __('A subscription cannot be delivered this way. Choose another of Økoskabet\'s deliveries, or buy the products once.', O_TEXTDOMAIN));
+	}
+}
+
 /** The terms, in short, where the customer pays. */
 function oko_engine_terms(): string
 {
@@ -470,6 +531,7 @@ function oko_engine_terms(): string
 
 add_action('woocommerce_review_order_before_submit', 'oko_engine_terms_in_classic_checkout');
 
+/** The terms above the classic checkout's order button. */
 function oko_engine_terms_in_classic_checkout(): void
 {
 	if (oko_engine_cart_has_subscription()) {
@@ -479,6 +541,7 @@ function oko_engine_terms_in_classic_checkout(): void
 
 add_filter('render_block_woocommerce/checkout', 'oko_engine_terms_in_block_checkout');
 
+/** The terms above the block checkout, which has no hook by its button. */
 function oko_engine_terms_in_block_checkout($html)
 {
 	return oko_engine_cart_has_subscription() ? oko_engine_terms() . $html : $html;
@@ -489,8 +552,10 @@ function oko_engine_terms_in_block_checkout($html)
 /**
  * The order's subscription lines, by rhythm, as the engine takes them.
  *
- * At the price paid, tax included, per unit: the engine charges the sum of
- * the lines at every delivery.
+ * At the line's price before coupons, tax included, per unit: the engine
+ * charges the sum of the lines at every delivery, and a coupon is for the
+ * order it was used on, not for every box after it. The subscription's own
+ * discount is in the line's price already.
  *
  * @return array<string,array<int,array<string,mixed>>>
  */
@@ -508,7 +573,7 @@ function oko_engine_order_lines(\WC_Order $order): array
 		}
 
 		$quantity = max(1, (int) $line->get_quantity());
-		$paid     = (float) $line->get_total() + (float) $line->get_total_tax();
+		$paid     = (float) $line->get_subtotal() + (float) $line->get_subtotal_tax();
 
 		$by_rhythm[$rhythm][] = array(
 			'title'               => $line->get_name(),
@@ -592,6 +657,8 @@ function oko_engine_error_text(string $code): string
 		'no_date'                    => __('there is no delivery date to start on', O_TEXTDOMAIN),
 		'rhythm_not_offered'         => __('the rhythm is no longer offered', O_TEXTDOMAIN),
 		'invalid_rhythm'             => __('the rhythm is not valid', O_TEXTDOMAIN),
+		'invalid'                    => __('Økoskabet refused the details', O_TEXTDOMAIN),
+		'first_delivery_invalid'     => __('the first shipment cannot be the subscription\'s first delivery', O_TEXTDOMAIN),
 		'frisbii_not_connected'      => __('the shop has not connected its Flatpay (Frisbii) account with Økoskabet', O_TEXTDOMAIN),
 		'first_delivery_not_found'   => __('the first shipment was not found at Økoskabet', O_TEXTDOMAIN),
 		'address_lookup_unavailable' => __('the address register did not answer; send it again', O_TEXTDOMAIN),
@@ -653,8 +720,9 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 			continue;
 		}
 
-		$label = oko_engine_rhythm_label($rhythm) ?: $rhythm;
-		$error = '';
+		$label   = oko_engine_rhythm_label($rhythm) ?: $rhythm;
+		$error   = '';
+		$details = '';
 		if (! $delivery) {
 			$error = 'no_delivery';
 		} elseif (strpos($token, 'ca_') !== 0 && ! $staging) {
@@ -689,6 +757,7 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 
 			$response = oko_engine_request($merchant, 'POST', '/api/v1/subscriptions', $body);
 			$error    = $response['error'];
+			$details  = oko_engine_refusal_details($response['body']);
 		}
 
 		if ($error === '') {
@@ -696,14 +765,14 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 			$sent[$rhythm]  = array('id' => $id, 'merchant' => (string) ($merchant['id'] ?? ''));
 			$changed        = true;
 			oko_engine_remember_for_customer($order, $id, (string) ($merchant['id'] ?? ''));
-			$next = (string) ($response['body']['deliveries'][0]['delivery_date'] ?? '');
+			$next = oko_engine_next_delivery_date((array) ($response['body']['deliveries'] ?? array()), oko_shipment_reference($order));
 			$order->add_order_note(sprintf(
 				/* translators: 1: the rhythm, 2: the engine's id, 3: " Next delivery 12 December." or nothing. */
 				__('Subscription %1$s created with Økoskabet (#%2$d).%3$s', O_TEXTDOMAIN),
 				$label,
 				$id,
 				/* translators: %s: a date, e.g. "12 December". */
-				$next !== '' ? ' ' . sprintf(__('Next delivery %s.', O_TEXTDOMAIN), wp_date('j. F', (int) strtotime($next . ' 12:00'))) : ''
+				$next !== '' ? ' ' . sprintf(__('Next delivery %s.', O_TEXTDOMAIN), oko_engine_date($next)) : ''
 			));
 			continue;
 		}
@@ -726,7 +795,7 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 				/* translators: 1: the rhythm, 2: why, 3: Økoskabet's code. */
 				__('Subscription %1$s was not created with Økoskabet: %2$s (%3$s). Send it again from Order actions once it is put right.', O_TEXTDOMAIN),
 				$label,
-				oko_engine_error_text($error),
+				oko_engine_error_text($error) . $details,
 				$error
 			));
 		}
@@ -736,6 +805,38 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 		$order->update_meta_data(OKO_ENGINE_ORDER_META, $sent);
 		$order->save();
 	}
+}
+
+/**
+ * What a 422 `invalid` says was wrong, as " (field: message)", or ''.
+ *
+ * @param array<mixed> $body The refusal.
+ */
+function oko_engine_refusal_details(array $body): string
+{
+	$said = array();
+	foreach ((array) ($body['errors'] ?? array()) as $field => $messages) {
+		$said[] = sanitize_text_field((string) $field) . ': ' . sanitize_text_field(implode(', ', array_map('strval', (array) $messages)));
+	}
+
+	return $said ? ' (' . implode('; ', $said) . ')' : '';
+}
+
+/**
+ * The first delivery after the order's own: the engine lists the order's
+ * shipment as the subscription's first delivery, and that one is paid.
+ *
+ * @param array<int,array<string,mixed>> $deliveries As the engine answers them.
+ */
+function oko_engine_next_delivery_date(array $deliveries, string $own_reference): string
+{
+	foreach ($deliveries as $delivery) {
+		if (is_array($delivery) && ($delivery['shipment_reference'] ?? null) !== $own_reference && ! empty($delivery['delivery_date'])) {
+			return (string) $delivery['delivery_date'];
+		}
+	}
+
+	return '';
 }
 
 /** The subscription is kept on the customer, so My account can find it without asking for every one. */
@@ -899,13 +1000,16 @@ function oko_engine_render_account(): void
 		$id     = (int) $subscription['id'];
 		$status = (string) ($subscription['status'] ?? '');
 		$rhythm = (string) ($subscription['rhythm']['value'] ?? '');
-		$next   = null;
+		// The next box on its way, whatever state it is in. Only a planned or
+		// skipped one can still be skipped or brought back.
+		$next = null;
 		foreach ((array) ($subscription['deliveries'] ?? array()) as $delivery) {
-			if (in_array($delivery['status'] ?? '', array('planned', 'skipped'), true)) {
+			if (is_array($delivery) && ! in_array($delivery['status'] ?? '', array('delivered', 'failed'), true)) {
 				$next = $delivery;
 				break;
 			}
 		}
+		$can_skip = $next && in_array($next['status'] ?? '', array('planned', 'skipped'), true);
 		?>
 		<section class="okoskabet-subscription">
 			<h3><?php
@@ -919,7 +1023,7 @@ function oko_engine_render_account(): void
 			</ul>
 			<?php if ($next) : ?>
 				<p><?php
-					$day = wp_date('l j. F', (int) strtotime((string) $next['delivery_date'] . ' 12:00'));
+					$day = oko_engine_date((string) $next['delivery_date'], true);
 					echo esc_html($next['status'] === 'skipped'
 						/* translators: %s: a date. */
 						? sprintf(__('The delivery %s is skipped.', O_TEXTDOMAIN), $day)
@@ -932,13 +1036,13 @@ function oko_engine_render_account(): void
 					<?php wp_nonce_field('okoskabet_subscription_' . $id); ?>
 					<input type="hidden" name="action" value="okoskabet_subscription">
 					<input type="hidden" name="id" value="<?php echo (int) $id; ?>">
-					<?php if ($next) : ?>
+					<?php if ($can_skip) : ?>
 						<input type="hidden" name="delivery" value="<?php echo (int) $next['id']; ?>">
 						<button type="submit" class="button" name="do" value="<?php echo $next['status'] === 'skipped' ? 'unskip' : 'skip'; ?>"><?php
 							echo esc_html($next['status'] === 'skipped' ? __('Deliver it after all', O_TEXTDOMAIN) : __('Skip the next delivery', O_TEXTDOMAIN));
 						?></button>
 					<?php endif; ?>
-					<?php if (count($offered) > 1) : ?>
+					<?php if (count($offered) > 1 && isset($offered[$rhythm])) : ?>
 						<select name="rhythm">
 							<?php foreach ($offered as $value => $label) : ?>
 								<option value="<?php echo esc_attr($value); ?>" <?php selected($value, $rhythm); ?>><?php echo esc_html($label); ?></option>

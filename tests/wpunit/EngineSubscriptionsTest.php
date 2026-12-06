@@ -119,6 +119,7 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 		$line->set_quantity(2);
 		$line->set_subtotal('180');
 		$line->set_total('180');
+		$line->set_subtotal_tax('45');
 		$line->set_taxes(array('subtotal' => array(1 => '45'), 'total' => array(1 => '45')));
 		$line->add_meta_data('_' . OKO_ENGINE_RHYTHM_KEY, $rhythm, true);
 		$order->add_item($line);
@@ -195,7 +196,9 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 		$this->assertSame('every 2 weeks', oko_engine_rhythm_label('week:2'));
 		$this->assertSame('every month', oko_engine_rhythm_label('month:1'));
 		$this->assertSame('every 3 months', oko_engine_rhythm_label('month:3'));
-		$this->assertSame('', oko_engine_rhythm_label('day:3'));
+		$this->assertSame('every day', oko_engine_rhythm_label('day:1'));
+		$this->assertSame('every 3 days', oko_engine_rhythm_label('day:3'));
+		$this->assertSame('', oko_engine_rhythm_label('year:1'));
 		$this->assertSame('', oko_engine_rhythm_label('week:0'));
 	}
 
@@ -283,6 +286,68 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 	}
 
 	// --- To the engine -------------------------------------------------------
+
+	public function test_the_offer_says_which_deliveries_a_subscription_can_have(): void
+	{
+		$this->assertSame(array('shed_reservation'), oko_engine_offer()['types']);
+	}
+
+	private function checkout_errors(string $chosen_rate): \WP_Error
+	{
+		WC()->session->set('chosen_shipping_methods', array($chosen_rate));
+		$errors = new \WP_Error();
+		oko_engine_check_delivery_type(array(), $errors);
+
+		return $errors;
+	}
+
+	public function test_a_subscription_is_refused_before_payment_for_a_delivery_the_engine_does_not_run(): void
+	{
+		$this->assertTrue($this->add_to_cart($this->a_product(), 'subscription', 'week:2'));
+
+		$this->assertFalse($this->checkout_errors('hey_okoskabet_shipping_shed:3')->has_errors(), 'the locker is run');
+		$this->assertTrue($this->checkout_errors('hey_okoskabet_shipping_home:4')->has_errors(), 'home delivery is not');
+		$this->assertTrue($this->checkout_errors('flat_rate:1')->has_errors(), 'nor is the shop\'s own shipping');
+	}
+
+	public function test_a_one_time_purchase_is_never_refused_for_its_delivery(): void
+	{
+		$this->assertTrue($this->add_to_cart($this->a_product(), 'once'));
+
+		$this->assertFalse($this->checkout_errors('flat_rate:1')->has_errors());
+	}
+
+	public function test_a_coupon_on_the_first_order_is_not_charged_again_on_every_delivery(): void
+	{
+		$order = $this->an_order_with_a_subscription();
+		foreach ($order->get_items() as $line) {
+			$line->set_total('150');
+			$line->set_taxes(array('subtotal' => array(1 => '45'), 'total' => array(1 => '37.50')));
+			$line->save();
+		}
+
+		$lines = oko_engine_order_lines(wc_get_order($order->get_id()));
+		$this->assertSame('112.50', $lines['week:2'][0]['unit_price']);
+	}
+
+	public function test_the_next_delivery_is_the_one_after_the_orders_own(): void
+	{
+		$deliveries = array(
+			array('delivery_date' => '2026-10-23', 'shipment_reference' => '1001'),
+			array('delivery_date' => '2026-11-06', 'shipment_reference' => null),
+		);
+
+		$this->assertSame('2026-11-06', oko_engine_next_delivery_date($deliveries, '1001'));
+		$this->assertSame('', oko_engine_next_delivery_date(array(), '1001'));
+	}
+
+	public function test_what_okoskabet_found_wrong_is_on_the_note(): void
+	{
+		$this->create_answer = array(422, array('error' => 'invalid', 'errors' => array('address' => array('must match only 1 address'))));
+		$order               = $this->paid($this->an_order_with_a_subscription());
+
+		$this->assertStringContainsString('address: must match only 1 address', implode("\n", $this->notes($order)));
+	}
 
 	public function test_against_staging_the_subscription_is_created_without_a_card(): void
 	{

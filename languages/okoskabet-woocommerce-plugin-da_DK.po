@@ -2255,3 +2255,37 @@ msgid ""
 "account → Subscriptions. Not for products sold with WooCommerce "
 "Subscriptions."
 msgstr "Varer, du sætter flueben ved \"Abonnement gennem Økoskabet\", kan købes som abonnement med de rytmer og den rabat, du har slået til hos Økoskabet. Økoskabet booker hver levering og trækker kundens kort på din egen Flatpay-konto (Frisbii); WooCommerce laver ingen fornyelsesordrer. Kræver Frisbii Pays kortbetaling i kassen og din Frisbii-konto tilsluttet hos Økoskabet. Kunden styrer abonnementet under Min konto → Abonnementer. Ikke til varer, der sælges med WooCommerce Subscriptions."
+
+#: functions/engine-subscriptions.php
+msgid "every day"
+msgstr "hver dag"
+
+#: functions/engine-subscriptions.php
+#. translators: %d: how many days between deliveries, 2 or more.
+#, php-format
+msgid "every %d days"
+msgstr "hver %d. dag"
+
+#: functions/engine-subscriptions.php
+#. translators: PHP date format for a date with its weekday, e.g. "Friday 12 December".
+msgctxt "subscription date with weekday"
+msgid "l j F"
+msgstr "l j. F"
+
+#: functions/engine-subscriptions.php
+#. translators: PHP date format for a date, e.g. "12 December".
+msgctxt "subscription date"
+msgid "j F"
+msgstr "j. F"
+
+#: functions/engine-subscriptions.php
+msgid "A subscription cannot be delivered this way. Choose another of Økoskabet's deliveries, or buy the products once."
+msgstr "Et abonnement kan ikke leveres på den måde. Vælg en anden af Økoskabets leveringer, eller køb varerne som engangskøb."
+
+#: functions/engine-subscriptions.php
+msgid "Økoskabet refused the details"
+msgstr "Økoskabet afviste oplysningerne"
+
+#: functions/engine-subscriptions.php
+msgid "the first shipment cannot be the subscription's first delivery"
+msgstr "den første forsendelse kan ikke være abonnementets første levering"
