@@ -307,6 +307,17 @@ if ( class_exists( '\\okoskabet_woocommerce_plugin\\Integrations\\Merchants' ) )
 		)
 	);
 
+	// Off until the shop turns it on; see functions/engine-subscriptions.php.
+	$cmb->add_field(
+		array(
+			'name'    => __('Subscriptions through Økoskabet', O_TEXTDOMAIN),
+			'desc'    => __('Products you tick "Subscription through Økoskabet" on can be bought as a subscription, with the rhythms and the discount you have switched on with Økoskabet. Økoskabet books every delivery and charges the customer\'s card on your own Flatpay (Frisbii) account; WooCommerce makes no renewal orders. Needs Frisbii Pay\'s card payment in the checkout and your Frisbii account connected with Økoskabet. The customer manages the subscription under My account → Subscriptions. Not for products sold with WooCommerce Subscriptions.', O_TEXTDOMAIN),
+			'id'      => '_engine_subscriptions',
+			'type'    => 'checkbox',
+			'default' => '',
+		)
+	);
+
 	if ( ! $oko_multi_merchant_active ) {
 		$cmb->add_field(
 			array(

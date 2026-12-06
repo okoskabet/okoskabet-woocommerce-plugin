@@ -2001,3 +2001,257 @@ msgstr "ingen %1$s (abonnementets leveringsdag) er åben for levering til %2$s"
 #, php-format
 msgid "Subscription renewal: delivery date set to %1$s, a %2$s, the subscription's delivery day"
 msgstr "Abonnementsfornyelse: leveringsdato sat til %1$s, en %2$s, abonnementets leveringsdag"
+
+#: functions/engine-subscriptions.php
+#. translators: %d: how many weeks between deliveries, 2 or more.
+msgid "every week"
+msgstr "hver uge"
+
+#: functions/engine-subscriptions.php
+#, php-format
+msgid "every %d weeks"
+msgstr "hver %d. uge"
+
+#: functions/engine-subscriptions.php
+#. translators: %d: how many months between deliveries, 2 or more.
+msgid "every month"
+msgstr "hver måned"
+
+#: functions/engine-subscriptions.php
+#, php-format
+msgid "every %d months"
+msgstr "hver %d. måned"
+
+#: functions/engine-subscriptions.php
+msgid "Subscription through Økoskabet"
+msgstr "Abonnement gennem Økoskabet"
+
+#: functions/engine-subscriptions.php
+msgid ""
+"The customer can buy this product as a subscription, with the rhythms and "
+"the discount you have switched on with Økoskabet."
+msgstr "Kunden kan købe varen som abonnement med de rytmer og den rabat, du har slået til hos Økoskabet."
+
+#: functions/engine-subscriptions.php
+#. translators: %d: the discount in percent.
+#, php-format
+msgid "Subscription, save %d%%"
+msgstr "Abonnement, spar %d %%"
+
+#: functions/engine-subscriptions.php
+msgid "Subscription"
+msgstr "Abonnement"
+
+#: functions/engine-subscriptions.php
+msgid "One-time purchase"
+msgstr "Engangskøb"
+
+#: functions/engine-subscriptions.php
+msgid "Delivered"
+msgstr "Leveres"
+
+#: functions/engine-subscriptions.php
+msgid "This product cannot be bought as a subscription with that rhythm."
+msgstr "Varen kan ikke købes som abonnement med den rytme."
+
+#: functions/engine-subscriptions.php
+#. translators: %s: the rhythm, e.g. "every 2 weeks".
+#, php-format
+msgid ""
+"A subscription %s can no longer be chosen. Remove the product and add it "
+"again with another rhythm."
+msgstr "Abonnement %s kan ikke vælges længere. Fjern varen, og læg den i kurven igen med en anden rytme."
+
+#: functions/engine-subscriptions.php
+msgid ""
+"Subscription: you pay for the first delivery now. The next ones are charged "
+"to your card before each delivery. You can skip a delivery, pause and cancel "
+"under My account."
+msgstr "Abonnement: Første levering betaler du nu. De næste trækkes på dit kort før hver levering. Du kan springe en levering over, sætte på pause og opsige under Min konto."
+
+#: functions/engine-subscriptions.php
+msgid "subscriptions are not switched on for the shop with Økoskabet"
+msgstr "abonnement er ikke slået til for butikken hos Økoskabet"
+
+#: functions/engine-subscriptions.php
+msgid "Økoskabet does not run subscriptions for that delivery type yet"
+msgstr "Økoskabet kører endnu ikke abonnement for den leveringstype"
+
+#: functions/engine-subscriptions.php
+msgid ""
+"the customer already has a subscription to another place or on another "
+"weekday"
+msgstr "kunden har allerede et abonnement til et andet sted eller en anden ugedag"
+
+#: functions/engine-subscriptions.php
+msgid "the locker is out of service"
+msgstr "skabet er ude af drift"
+
+#: functions/engine-subscriptions.php
+msgid "there is no delivery on that weekday"
+msgstr "der leveres ikke den ugedag"
+
+#: functions/engine-subscriptions.php
+msgid "there is no delivery date to start on"
+msgstr "der er ingen leveringsdato at starte på"
+
+#: functions/engine-subscriptions.php
+msgid "the rhythm is no longer offered"
+msgstr "rytmen tilbydes ikke længere"
+
+#: functions/engine-subscriptions.php
+msgid "the rhythm is not valid"
+msgstr "rytmen er ugyldig"
+
+#: functions/engine-subscriptions.php
+msgid "the shop has not connected its Flatpay (Frisbii) account with Økoskabet"
+msgstr "butikken har ikke tilsluttet sin Flatpay-konto (Frisbii) hos Økoskabet"
+
+#: functions/engine-subscriptions.php
+msgid "the first shipment was not found at Økoskabet"
+msgstr "den første forsendelse findes ikke hos Økoskabet"
+
+#: functions/engine-subscriptions.php
+msgid "the address register did not answer; send it again"
+msgstr "adresseregistret svarede ikke; send det igen"
+
+#: functions/engine-subscriptions.php
+msgid "the API key is missing"
+msgstr "API-nøglen mangler"
+
+#: functions/engine-subscriptions.php
+msgid "Økoskabet did not answer; send it again"
+msgstr "Økoskabet svarede ikke; send det igen"
+
+#: functions/engine-subscriptions.php
+msgid ""
+"the order was not paid with Flatpay (Frisbii) by card, so there is no saved "
+"card to charge"
+msgstr "ordren er ikke betalt med kort gennem Flatpay (Frisbii), så der er intet gemt kort at trække på"
+
+#: functions/engine-subscriptions.php
+msgid "the order has no Økoskabet delivery with a date"
+msgstr "ordren har ingen Økoskabet-levering med dato"
+
+#: functions/engine-subscriptions.php
+msgid "Økoskabet refused it"
+msgstr "Økoskabet afviste det"
+
+#: functions/engine-subscriptions.php
+#. translators: 1: the rhythm, 2: the engine's id, 3: " Next delivery 12 December." or nothing.
+#, php-format
+msgid "Subscription %1$s created with Økoskabet (#%2$d).%3$s"
+msgstr "Abonnement %1$s oprettet hos Økoskabet (#%2$d).%3$s"
+
+#: functions/engine-subscriptions.php
+#. translators: %s: a date, e.g. "12 December".
+#. translators: %s: a date.
+#, php-format
+msgid "Next delivery %s."
+msgstr "Næste levering %s."
+
+#: functions/engine-subscriptions.php
+#. translators: 1: the rhythm, 2: why, 3: Økoskabet's code.
+#, php-format
+msgid ""
+"Subscription %1$s was not created with Økoskabet: %2$s (%3$s). Send it again "
+"from Order actions once it is put right."
+msgstr "Abonnement %1$s blev ikke oprettet hos Økoskabet: %2$s (%3$s). Send det igen under Ordrehandlinger, når det er rettet."
+
+#: functions/engine-subscriptions.php
+msgid "Send the subscription to Økoskabet again"
+msgstr "Send abonnementet til Økoskabet igen"
+
+#: functions/engine-subscriptions.php
+msgid "Subscriptions"
+msgstr "Abonnementer"
+
+#: functions/engine-subscriptions.php
+msgid "You have no subscriptions."
+msgstr "Du har ingen abonnementer."
+
+#: functions/engine-subscriptions.php
+msgid "Paused"
+msgstr "På pause"
+
+#: functions/engine-subscriptions.php
+msgid "Cancelled"
+msgstr "Opsagt"
+
+#: functions/engine-subscriptions.php
+msgid "Waiting for a card"
+msgstr "Mangler kort"
+
+#: functions/engine-subscriptions.php
+#. translators: %s: the rhythm, e.g. "every 2 weeks".
+#, php-format
+msgid "Subscription, %s"
+msgstr "Abonnement, %s"
+
+#: functions/engine-subscriptions.php
+#. translators: %s: a date.
+#, php-format
+msgid "The delivery %s is skipped."
+msgstr "Leveringen %s er sprunget over."
+
+#: functions/engine-subscriptions.php
+msgid "Deliver it after all"
+msgstr "Lever den alligevel"
+
+#: functions/engine-subscriptions.php
+msgid "Skip the next delivery"
+msgstr "Spring næste levering over"
+
+#: functions/engine-subscriptions.php
+msgid "Change rhythm"
+msgstr "Skift rytme"
+
+#: functions/engine-subscriptions.php
+msgid "Start again"
+msgstr "Start igen"
+
+#: functions/engine-subscriptions.php
+msgid "Pause"
+msgstr "Sæt på pause"
+
+#: functions/engine-subscriptions.php
+msgid "Cancel the subscription?"
+msgstr "Vil du opsige abonnementet?"
+
+#: functions/engine-subscriptions.php
+msgid "Cancel subscription"
+msgstr "Opsig abonnement"
+
+#: functions/engine-subscriptions.php
+msgid "Changes apply from the next delivery that is not packed yet."
+msgstr "Ændringer gælder fra næste levering, der ikke er pakket endnu."
+
+#: functions/engine-subscriptions.php
+msgid "That subscription is not yours."
+msgstr "Det abonnement er ikke dit."
+
+#: functions/engine-subscriptions.php
+msgid "Saved. Økoskabet has been told."
+msgstr "Gemt. Økoskabet har fået besked."
+
+#: functions/engine-subscriptions.php
+#. translators: %s: Økoskabet's code for why not.
+#, php-format
+msgid "That did not work (%s)."
+msgstr "Det lykkedes ikke (%s)."
+
+#: backend/views/settings.php
+msgid "Subscriptions through Økoskabet"
+msgstr "Abonnementer gennem Økoskabet"
+
+#: backend/views/settings.php
+msgid ""
+"Products you tick \"Subscription through Økoskabet\" on can be bought as a "
+"subscription, with the rhythms and the discount you have switched on with "
+"Økoskabet. Økoskabet books every delivery and charges the customer's card on "
+"your own Flatpay (Frisbii) account; WooCommerce makes no renewal orders. "
+"Needs Frisbii Pay's card payment in the checkout and your Frisbii account "
+"connected with Økoskabet. The customer manages the subscription under My "
+"account → Subscriptions. Not for products sold with WooCommerce "
+"Subscriptions."
+msgstr "Varer, du sætter flueben ved \"Abonnement gennem Økoskabet\", kan købes som abonnement med de rytmer og den rabat, du har slået til hos Økoskabet. Økoskabet booker hver levering og trækker kundens kort på din egen Flatpay-konto (Frisbii); WooCommerce laver ingen fornyelsesordrer. Kræver Frisbii Pays kortbetaling i kassen og din Frisbii-konto tilsluttet hos Økoskabet. Kunden styrer abonnementet under Min konto → Abonnementer. Ikke til varer, der sælges med WooCommerce Subscriptions."

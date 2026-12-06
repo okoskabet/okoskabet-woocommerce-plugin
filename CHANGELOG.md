@@ -4,6 +4,24 @@ All notable changes to the Økoskabet WooCommerce Plugin will be documented in t
 
 ## Ikke udgivet
 
+= Abonnementer gennem Økoskabets egen motor =
+
+Butikken kan nu sælge varer som abonnement, hvor Økoskabet styrer
+abonnementet i stedet for WooCommerce Subscriptions. Det slås til under
+»Abonnementer gennem Økoskabet«, og hver vare får et flueben »Abonnement
+gennem Økoskabet«. På varesiden vælger kunden engangskøb eller abonnement med
+de rytmer og den rabat, butikken har slået til hos Økoskabet. Første levering
+betales i kassen med Frisbii Pay (Flatpay), som gemmer kortet. Når ordren er
+betalt og booket, oprettes abonnementet hos Økoskabet med kortet, varerne til
+den betalte pris og ordrens forsendelse som første levering. Derefter booker
+Økoskabet hver levering og trækker kortet på butikkens egen Frisbii-konto, og
+WooCommerce laver ingen fornyelsesordrer. Kunden springer over, holder pause,
+skifter rytme og opsiger under Min konto → Abonnementer. Mod produktion kan
+et abonnement kun betales med Frisbii Pays kortbetaling. Mod staging oprettes
+det uden kort, så planen kan ses, før nøglerne er sat. Går noget galt, får
+ordren en note, og abonnementet kan sendes igen under Ordrehandlinger. Slået
+fra som standard, og varer solgt med WooCommerce Subscriptions røres ikke.
+
 = Fornyelser fra WooCommerce Subscriptions får en leveringsdato =
 
 En fornyelsesordre fra WooCommerce Subscriptions sendes nu til Økoskabet med
