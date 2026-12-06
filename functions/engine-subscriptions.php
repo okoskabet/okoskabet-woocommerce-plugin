@@ -348,6 +348,20 @@ function oko_engine_validate_add_to_cart($passed, $product_id, $quantity)
 		return false;
 	}
 
+	// One subscription per order: the order's shipment is its first delivery,
+	// and one shipment can be the first of one subscription only.
+	foreach (WC()->cart ? WC()->cart->get_cart() : array() as $item) {
+		$other = oko_engine_cart_item_rhythm($item);
+		if ($other !== '' && $other !== $rhythm) {
+			wc_add_notice(sprintf(
+				/* translators: %s: the rhythm already in the cart, e.g. "every 2 weeks". */
+				__('Your cart already has a subscription %s. One order can hold one rhythm: choose the same, or order the other separately.', O_TEXTDOMAIN),
+				oko_engine_rhythm_label($other) ?: $other
+			), 'error');
+			return false;
+		}
+	}
+
 	return $passed;
 }
 
@@ -500,27 +514,57 @@ const OKO_ENGINE_DELIVERY_TYPES = array(
 );
 
 add_action('woocommerce_after_checkout_validation', 'oko_engine_check_delivery_type', 10, 2);
+add_action('woocommerce_store_api_cart_errors', 'oko_engine_check_delivery_type_in_blocks', 10, 2);
 
 /**
  * A subscription only with a delivery the engine runs for the shop.
  *
  * Asked before the customer pays, so nobody pays for a first box whose
- * subscription Økoskabet would then refuse (`delivery_type_not_live`).
+ * subscription Økoskabet would then refuse (`delivery_type_not_live`). The
+ * classic checkout asks here; the block checkout below.
  */
 function oko_engine_check_delivery_type($data, $errors): void
 {
-	if (! $errors instanceof \WP_Error || ! oko_engine_cart_has_subscription()) {
-		return;
+	if ($errors instanceof \WP_Error && oko_engine_delivery_type_refused()) {
+		$errors->add('okoskabet_subscription', oko_engine_delivery_type_refusal());
+	}
+}
+
+/** The same for the block checkout, whose Store API never fires the classic validation. */
+function oko_engine_check_delivery_type_in_blocks($errors, $cart = null): void
+{
+	if ($errors instanceof \WP_Error && oko_engine_delivery_type_refused(true)) {
+		$errors->add('okoskabet_subscription', oko_engine_delivery_type_refusal());
+	}
+}
+
+/**
+ * Is a subscription in the cart going a way the engine does not run?
+ *
+ * @param bool $only_when_chosen True while the customer may not have picked a
+ *                               delivery yet: nothing chosen is not refused.
+ */
+function oko_engine_delivery_type_refused(bool $only_when_chosen = false): bool
+{
+	if (! oko_engine_cart_has_subscription()) {
+		return false;
 	}
 
 	$chosen = '';
 	foreach ((array) (WC()->session ? WC()->session->get('chosen_shipping_methods') : array()) as $rate_id) {
 		$chosen = (string) strtok((string) $rate_id, ':');
 	}
-
-	if (! in_array(OKO_ENGINE_DELIVERY_TYPES[$chosen] ?? '', oko_engine_offer()['types'], true)) {
-		$errors->add('okoskabet_subscription', __('A subscription cannot be delivered this way. Choose another of Økoskabet\'s deliveries, or buy the products once.', O_TEXTDOMAIN));
+	if ($chosen === '' && $only_when_chosen) {
+		return false;
 	}
+
+	return ! in_array(OKO_ENGINE_DELIVERY_TYPES[$chosen] ?? '', oko_engine_offer()['types'], true);
+}
+
+/** What the customer is told. */
+function oko_engine_delivery_type_refusal(): string
+{
+	return __('A subscription cannot be delivered this way. Choose another of Økoskabet\'s deliveries, or buy the products once.', O_TEXTDOMAIN);
 }
 
 /** The terms, in short, where the customer pays. */
@@ -539,9 +583,9 @@ function oko_engine_terms_in_classic_checkout(): void
 	}
 }
 
-add_filter('render_block_woocommerce/checkout', 'oko_engine_terms_in_block_checkout');
+add_filter('render_block_woocommerce/checkout-actions-block', 'oko_engine_terms_in_block_checkout');
 
-/** The terms above the block checkout, which has no hook by its button. */
+/** The terms above the block checkout's order button: the block that holds it. */
 function oko_engine_terms_in_block_checkout($html)
 {
 	return oko_engine_cart_has_subscription() ? oko_engine_terms() . $html : $html;
@@ -678,8 +722,57 @@ add_action('woocommerce_order_status_changed', 'oko_engine_after_status', 20, 4)
  */
 function oko_engine_after_status($order_id, $old_status, $new_status, $order): void
 {
-	if (in_array($new_status, array('processing', 'completed'), true) && $order instanceof \WC_Order) {
+	if (! $order instanceof \WC_Order) {
+		return;
+	}
+
+	if (in_array($new_status, array('processing', 'completed'), true)) {
 		oko_engine_send_subscriptions($order);
+	} elseif ($new_status === 'cancelled') {
+		oko_engine_cancel_subscriptions($order);
+	} elseif ($new_status === 'refunded') {
+		oko_engine_note_still_running($order);
+	}
+}
+
+/**
+ * A cancelled order ends the subscriptions it started.
+ *
+ * Its shipment, the first delivery, is deleted with Økoskabet when the order
+ * is cancelled; a subscription left running would book and charge the next
+ * box for an order that is not there. Ended in the engine, so it charges
+ * nothing more, and noted on the order.
+ */
+function oko_engine_cancel_subscriptions(\WC_Order $order): void
+{
+	$merchant = oko_merchant_for_order($order);
+	foreach ((array) ($order->get_meta(OKO_ENGINE_ORDER_META, true) ?: array()) as $rhythm => $entry) {
+		$id = (int) ($entry['id'] ?? 0);
+		if ($id <= 0) {
+			continue;
+		}
+
+		$response = oko_engine_request($merchant, 'POST', "/api/v1/subscriptions/$id/cancel");
+		$order->add_order_note($response['error'] === '' || $response['error'] === 'ended'
+			/* translators: %d: the engine's id. */
+			? sprintf(__('The order is cancelled, so its subscription with Økoskabet (#%d) is cancelled too.', O_TEXTDOMAIN), $id)
+			/* translators: 1: the engine's id, 2: Økoskabet's code. */
+			: sprintf(__('The order is cancelled, but its subscription with Økoskabet (#%1$d) could not be cancelled (%2$s). Cancel it in Økoskabet\'s backoffice.', O_TEXTDOMAIN), $id, $response['error']));
+	}
+}
+
+/**
+ * A refund is the shop's own matter — a damaged box is refunded, and the
+ * subscription goes on — so it is only said that the subscription runs.
+ */
+function oko_engine_note_still_running(\WC_Order $order): void
+{
+	foreach ((array) ($order->get_meta(OKO_ENGINE_ORDER_META, true) ?: array()) as $entry) {
+		$id = (int) ($entry['id'] ?? 0);
+		if ($id > 0) {
+			/* translators: %d: the engine's id. */
+			$order->add_order_note(sprintf(__('The order is refunded. Its subscription with Økoskabet (#%d) still runs: cancel the order, or cancel the subscription in Økoskabet\'s backoffice, if it should stop.', O_TEXTDOMAIN), $id));
+		}
 	}
 }
 
@@ -692,6 +785,30 @@ function oko_engine_send_again($order_id): void
 	if ($order instanceof \WC_Order) {
 		oko_engine_send_subscriptions($order);
 	}
+}
+
+/**
+ * The card Frisbii saved on the order, or ''.
+ *
+ * Frisbii keeps more than one as a comma-separated list; the engine takes
+ * one `ca_` id.
+ */
+function oko_engine_card(\WC_Order $order): string
+{
+	foreach (explode(',', (string) $order->get_meta('_reepay_token', true)) as $token) {
+		$token = trim($token);
+		if (strpos($token, 'ca_') === 0) {
+			return $token;
+		}
+	}
+
+	return '';
+}
+
+/** Paid through Frisbii Pay: a card may still be on its way to the order. */
+function oko_engine_paid_with_frisbii(\WC_Order $order): bool
+{
+	return strpos((string) $order->get_payment_method(), 'reepay_') === 0;
 }
 
 /**
@@ -711,7 +828,7 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 	$merchant = oko_merchant_for_order($order);
 	$sent     = (array) ($order->get_meta(OKO_ENGINE_ORDER_META, true) ?: array());
 	$delivery = oko_engine_order_delivery($order);
-	$token    = (string) $order->get_meta('_reepay_token', true);
+	$token    = oko_engine_card($order);
 	$staging  = oko_engine_is_staging($merchant);
 	$changed  = false;
 
@@ -725,7 +842,7 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 		$details = '';
 		if (! $delivery) {
 			$error = 'no_delivery';
-		} elseif (strpos($token, 'ca_') !== 0 && ! $staging) {
+		} elseif ($token === '' && ! $staging) {
 			$error = 'no_card';
 		}
 
@@ -747,7 +864,7 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 			);
 			// Without a card (staging only) the engine takes it with the shop
 			// as the payer, so the plan can be seen before Frisbii is set up.
-			if (strpos($token, 'ca_') === 0) {
+			if ($token !== '') {
 				$body['payment'] = array(
 					'provider'        => 'frisbii',
 					'source'          => $token,
@@ -777,8 +894,10 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 			continue;
 		}
 
-		// The order is not booked with Økoskabet yet. Wait for it, a while.
-		if ($error === 'first_delivery_not_found' && (int) $order->get_meta(OKO_ENGINE_TRIES_META, true) < OKO_ENGINE_MOST_TRIES) {
+		// The order is not booked with Økoskabet yet, or Frisbii has not put the
+		// card on it yet: its token can come after the status. Wait, a while.
+		$waits = $error === 'first_delivery_not_found' || ($error === 'no_card' && oko_engine_paid_with_frisbii($order));
+		if ($waits && (int) $order->get_meta(OKO_ENGINE_TRIES_META, true) < OKO_ENGINE_MOST_TRIES) {
 			$order->update_meta_data(OKO_ENGINE_TRIES_META, (int) $order->get_meta(OKO_ENGINE_TRIES_META, true) + 1);
 			$changed = true;
 			if (! wp_next_scheduled('oko_engine_send_again', array($order->get_id()))) {
@@ -792,8 +911,11 @@ function oko_engine_send_subscriptions(\WC_Order $order): void
 			$sent[$rhythm] = array('error' => $error);
 			$changed       = true;
 			$order->add_order_note(sprintf(
-				/* translators: 1: the rhythm, 2: why, 3: Økoskabet's code. */
-				__('Subscription %1$s was not created with Økoskabet: %2$s (%3$s). Send it again from Order actions once it is put right.', O_TEXTDOMAIN),
+				in_array($error, array('no_card', 'no_delivery'), true)
+					/* translators: 1: the rhythm, 2: why, 3: Økoskabet's code. */
+					? __('Subscription %1$s cannot be created with Økoskabet from this order: %2$s (%3$s).', O_TEXTDOMAIN)
+					/* translators: 1: the rhythm, 2: why, 3: Økoskabet's code. */
+					: __('Subscription %1$s was not created with Økoskabet: %2$s (%3$s). Send it again from Order actions once it is put right.', O_TEXTDOMAIN),
 				$label,
 				oko_engine_error_text($error) . $details,
 				$error
@@ -901,7 +1023,16 @@ add_action('init', 'oko_engine_flush_rewrite_once', 20);
 /** A new endpoint needs the rewrite rules written again, once, after WooCommerce has added it. */
 function oko_engine_flush_rewrite_once(): void
 {
-	if (oko_engine_subscriptions_on() && get_option('oko_engine_account_endpoint') !== OKO_ENGINE_ACCOUNT_ENDPOINT) {
+	// Forgotten while off, so switching on again writes the rules again: they
+	// may have been rebuilt without the endpoint in between.
+	if (! oko_engine_subscriptions_on()) {
+		if (get_option('oko_engine_account_endpoint') !== false) {
+			delete_option('oko_engine_account_endpoint');
+		}
+		return;
+	}
+
+	if (get_option('oko_engine_account_endpoint') !== OKO_ENGINE_ACCOUNT_ENDPOINT) {
 		flush_rewrite_rules(false);
 		update_option('oko_engine_account_endpoint', OKO_ENGINE_ACCOUNT_ENDPOINT);
 	}

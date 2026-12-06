@@ -2948,3 +2948,33 @@ msgstr ""
 #: functions/engine-subscriptions.php
 msgid "the first shipment cannot be the subscription's first delivery"
 msgstr ""
+
+#: functions/engine-subscriptions.php
+#. translators: %s: the rhythm already in the cart, e.g. "every 2 weeks".
+#, php-format
+msgid "Your cart already has a subscription %s. One order can hold one rhythm: choose the same, or order the other separately."
+msgstr ""
+
+#: functions/engine-subscriptions.php
+#. translators: 1: the rhythm, 2: why, 3: Økoskabet's code.
+#, php-format
+msgid "Subscription %1$s cannot be created with Økoskabet from this order: %2$s (%3$s)."
+msgstr ""
+
+#: functions/engine-subscriptions.php
+#. translators: %d: the engine's id.
+#, php-format
+msgid "The order is cancelled, so its subscription with Økoskabet (#%d) is cancelled too."
+msgstr ""
+
+#: functions/engine-subscriptions.php
+#. translators: 1: the engine's id, 2: Økoskabet's code.
+#, php-format
+msgid "The order is cancelled, but its subscription with Økoskabet (#%1$d) could not be cancelled (%2$s). Cancel it in Økoskabet's backoffice."
+msgstr ""
+
+#: functions/engine-subscriptions.php
+#. translators: %d: the engine's id.
+#, php-format
+msgid "The order is refunded. Its subscription with Økoskabet (#%d) still runs: cancel the order, or cancel the subscription in Økoskabet's backoffice, if it should stop."
+msgstr ""
