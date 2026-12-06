@@ -397,9 +397,9 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 		$this->assertStringContainsString(oko_engine_kroner(29.0), $one);
 		$this->assertStringNotContainsString('door', $one);
 
-		$each = oko_engine_shipping_text(array('shed_reservation' => 29.0, 'home_delivery' => 49.5, 'store_pickup' => 0.0));
-		$this->assertStringContainsString(sprintf('%s to an Økoskab', oko_engine_kroner(29.0)), $each);
-		$this->assertStringContainsString(sprintf('%s to your door', oko_engine_kroner(49.5)), $each);
+		// Answered door first, said shed first.
+		$each = oko_engine_shipping_text(array('home_delivery' => 49.5, 'store_pickup' => 0.0, 'shed_reservation' => 29.0));
+		$this->assertStringContainsString(sprintf('%s to an Økoskab, %s to your door', oko_engine_kroner(29.0), oko_engine_kroner(49.5)), $each);
 		$this->assertStringNotContainsString('shop', $each);
 	}
 

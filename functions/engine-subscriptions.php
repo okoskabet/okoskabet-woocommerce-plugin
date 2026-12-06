@@ -237,10 +237,11 @@ function oko_engine_shipping_text(array $shipping): string
 		/* translators: %s: the freight, e.g. "10,00 kr.". */
 		'store_pickup'     => __('%s picked up in the shop', O_TEXTDOMAIN),
 	);
+	// Always a shed, the door, the shop, in that order, whatever order Økoskabet answered in.
 	$parts = array();
-	foreach ($priced as $type => $kroner) {
-		if (isset($names[$type])) {
-			$parts[] = sprintf($names[$type], oko_engine_kroner($kroner));
+	foreach ($names as $type => $name) {
+		if (isset($priced[$type])) {
+			$parts[] = sprintf($name, oko_engine_kroner($priced[$type]));
 		}
 	}
 
