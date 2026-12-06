@@ -336,10 +336,11 @@ function oko_engine_render_choice(): void
 		? sprintf(__('Subscription, save %d%%', O_TEXTDOMAIN), $offer['discount'])
 		: __('Subscription', O_TEXTDOMAIN);
 	?>
-	<fieldset class="okoskabet-subscription-choice">
-		<label><input type="radio" name="okoskabet_purchase" value="once" checked> <?php echo esc_html__('One-time purchase', O_TEXTDOMAIN); ?></label>
-		<label><input type="radio" name="okoskabet_purchase" value="subscription"> <?php echo esc_html($heading); ?></label>
-		<label class="okoskabet-subscription-rhythm"><?php echo esc_html__('Delivered', O_TEXTDOMAIN); ?>
+	<?php // One choice to a line, whatever the theme does with labels in the cart form. ?>
+	<fieldset class="okoskabet-subscription-choice" style="flex-basis:100%;margin:0 0 1em;">
+		<label style="display:block;"><input type="radio" name="okoskabet_purchase" value="once" checked> <?php echo esc_html__('One-time purchase', O_TEXTDOMAIN); ?></label>
+		<label style="display:block;"><input type="radio" name="okoskabet_purchase" value="subscription"> <?php echo esc_html($heading); ?></label>
+		<label class="okoskabet-subscription-rhythm" style="display:block;margin-top:.5em;"><?php echo esc_html__('Delivered', O_TEXTDOMAIN); ?>
 			<select name="<?php echo esc_attr(OKO_ENGINE_RHYTHM_KEY); ?>">
 				<?php foreach ($offer['rhythms'] as $value => $label) : ?>
 					<option value="<?php echo esc_attr($value); ?>"><?php echo esc_html($label); ?></option>
@@ -487,6 +488,20 @@ add_filter('woocommerce_checkout_registration_required', 'oko_engine_account_req
 function oko_engine_account_required($required)
 {
 	return oko_engine_cart_has_subscription() ? true : $required;
+}
+
+add_filter('woocommerce_checkout_registration_enabled', 'oko_engine_account_can_be_made');
+
+/**
+ * And the checkout can make that account, whatever the shop has set.
+ *
+ * WooCommerce's default is no account creation at checkout. An account
+ * required and none allowed is a checkout that only says "log in", and a new
+ * customer has nowhere to make one.
+ */
+function oko_engine_account_can_be_made($enabled)
+{
+	return oko_engine_cart_has_subscription() ? true : $enabled;
 }
 
 add_filter('woocommerce_available_payment_gateways', 'oko_engine_card_gateway_only');
