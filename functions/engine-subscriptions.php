@@ -148,28 +148,34 @@ function oko_engine_request(array $merchant, string $method, string $path, ?arra
 }
 
 /**
- * What the shop offers: the rhythms by value, the discount in percent.
+ * What the shop offers: the rhythms by value, the discount in percent, the
+ * delivery types a subscription can have, and the freight on each delivery
+ * by type, in kroner.
+ *
+ * The freight is what Økoskabet adds to every delivery it charges after the
+ * first; the first is this order, and its freight is the checkout's own.
  *
  * Asked of Økoskabet and kept an hour. It is asked while a visitor waits, so
  * briefly, and when Økoskabet does not answer, the last offer it gave stands
  * for five minutes before it is asked again. No rhythms means no
  * subscription can be bought.
  *
- * @return array{rhythms:array<string,string>, discount:int, types:string[]}
+ * @return array{rhythms:array<string,string>, discount:int, types:string[], shipping:array<string,float>}
  */
 function oko_engine_offer(array $merchant): array
 {
 	$key    = 'oko_engine_offer_' . md5((string) ($merchant['id'] ?? '') . '|' . (string) ($merchant['api_key'] ?? ''));
 	$cached = get_transient($key);
-	if (is_array($cached) && isset($cached['rhythms'], $cached['discount'], $cached['types'])) {
+	if (is_array($cached) && isset($cached['rhythms'], $cached['discount'], $cached['types'], $cached['shipping'])) {
 		return $cached;
 	}
 
-	$offer    = array('rhythms' => array(), 'discount' => 0, 'types' => array());
+	$offer    = array('rhythms' => array(), 'discount' => 0, 'types' => array(), 'shipping' => array());
 	$response = oko_engine_request($merchant, 'GET', '/api/v1/subscriptions/offer', null, 5);
 	if ($response['status'] !== 200) {
 		$last = get_option($key . '_last');
-		$last = is_array($last) && isset($last['rhythms'], $last['discount'], $last['types']) ? $last : $offer;
+		// An offer kept from before the freight was asked has none.
+		$last = is_array($last) && isset($last['rhythms'], $last['discount'], $last['types']) ? $last + array('shipping' => array()) : $offer;
 		set_transient($key, $last, 5 * MINUTE_IN_SECONDS);
 
 		return $last;
@@ -184,11 +190,62 @@ function oko_engine_offer(array $merchant): array
 	}
 	$offer['discount'] = max(0, min(100, (int) ($response['body']['discount_percent'] ?? 0)));
 	$offer['types']    = array_values(array_filter(array_map('strval', (array) ($response['body']['delivery_types'] ?? array()))));
+	foreach ((array) ($response['body']['shipping'] ?? array()) as $type => $kroner) {
+		if (in_array((string) $type, $offer['types'], true) && is_numeric($kroner) && (float) $kroner >= 0) {
+			$offer['shipping'][(string) $type] = (float) $kroner;
+		}
+	}
 
 	set_transient($key, $offer, HOUR_IN_SECONDS);
 	update_option($key . '_last', $offer, false);
 
 	return $offer;
+}
+
+/** An amount as the shop shows its prices, as plain text: "29,00 kr.". */
+function oko_engine_kroner(float $kroner): string
+{
+	return html_entity_decode(wp_strip_all_tags(wc_price($kroner)), ENT_QUOTES, 'UTF-8');
+}
+
+/**
+ * The freight on the deliveries after the first, in words, or '' when there
+ * is none. One price when every type costs the same; otherwise each type
+ * that costs anything, by name.
+ *
+ * @param array<string,float> $shipping The offer's freight by delivery type.
+ */
+function oko_engine_shipping_text(array $shipping): string
+{
+	$priced = array_filter($shipping, static function (float $kroner): bool {
+		return $kroner > 0;
+	});
+	if (! $priced) {
+		return '';
+	}
+
+	if (count(array_unique($shipping)) === 1) {
+		/* translators: %s: the freight, e.g. "29,00 kr.". */
+		return sprintf(__('Freight on each delivery after the first: %s.', O_TEXTDOMAIN), oko_engine_kroner(reset($shipping)));
+	}
+
+	$names = array(
+		/* translators: %s: the freight, e.g. "29,00 kr.". */
+		'shed_reservation' => __('%s to an Økoskab', O_TEXTDOMAIN),
+		/* translators: %s: the freight, e.g. "49,00 kr.". */
+		'home_delivery'    => __('%s to your door', O_TEXTDOMAIN),
+		/* translators: %s: the freight, e.g. "10,00 kr.". */
+		'store_pickup'     => __('%s picked up in the shop', O_TEXTDOMAIN),
+	);
+	$parts = array();
+	foreach ($priced as $type => $kroner) {
+		if (isset($names[$type])) {
+			$parts[] = sprintf($names[$type], oko_engine_kroner($kroner));
+		}
+	}
+
+	/* translators: %s: the freight by delivery type, e.g. "29,00 kr. to an Økoskab, 49,00 kr. to your door". */
+	return $parts ? sprintf(__('Freight on each delivery after the first: %s.', O_TEXTDOMAIN), implode(', ', $parts)) : '';
 }
 
 /**
@@ -356,6 +413,10 @@ function oko_engine_render_choice(): void
 				<?php endforeach; ?>
 			</select>
 		</label>
+		<?php $freight = oko_engine_shipping_text($offer['shipping']); ?>
+		<?php if ($freight !== '') : ?>
+			<small class="okoskabet-subscription-freight" style="display:block;margin-top:.25em;"><?php echo esc_html($freight); ?></small>
+		<?php endif; ?>
 	</fieldset>
 	<?php
 }
@@ -1240,7 +1301,9 @@ function oko_engine_render_account(): void
 		'awaiting_card' => __('Waiting for a card', O_TEXTDOMAIN),
 	);
 	foreach ($subscriptions as $subscription) {
-		$offered = oko_engine_offer(o_get_merchant($subscription['merchant'] !== '' ? $subscription['merchant'] : null))['rhythms'];
+		$offer   = oko_engine_offer(o_get_merchant($subscription['merchant'] !== '' ? $subscription['merchant'] : null));
+		$offered = $offer['rhythms'];
+		$freight = (float) ($offer['shipping'][(string) ($subscription['delivery']['type'] ?? '')] ?? 0);
 		$id      = (int) $subscription['id'];
 		$status = (string) ($subscription['status'] ?? '');
 		$rhythm = (string) ($subscription['rhythm']['value'] ?? '');
@@ -1273,6 +1336,12 @@ function oko_engine_render_account(): void
 					<li><?php echo esc_html((string) ($line['title'] ?? '')); ?> × <?php echo (int) ($line['quantity'] ?? 0); ?></li>
 				<?php endforeach; ?>
 			</ul>
+			<?php if ($freight > 0 && $status !== 'ended') : ?>
+				<p><?php
+					/* translators: %s: the freight, e.g. "49,00 kr.". */
+					echo esc_html(sprintf(__('Freight on each delivery: %s.', O_TEXTDOMAIN), oko_engine_kroner($freight)));
+				?></p>
+			<?php endif; ?>
 			<?php if ($next && $next['status'] !== 'skipped') : ?>
 				<p><?php
 					/* translators: %s: a date. */

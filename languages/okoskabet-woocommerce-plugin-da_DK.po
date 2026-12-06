@@ -2341,3 +2341,33 @@ msgstr "Økoskabet har allerede et abonnement med denne reference til en anden k
 #: functions/engine-subscriptions.php
 msgid "Not all of your subscriptions could be fetched from Økoskabet just now. Try again in a moment."
 msgstr "Ikke alle dine abonnementer kunne hentes fra Økoskabet lige nu. Prøv igen om lidt."
+
+#: functions/engine-subscriptions.php
+#. translators: %s: the freight, e.g. "29,00 kr.", or the freight by delivery type.
+#, php-format
+msgid "Freight on each delivery after the first: %s."
+msgstr "Fragt på hver levering efter den første: %s."
+
+#: functions/engine-subscriptions.php
+#. translators: %s: the freight, e.g. "29,00 kr.".
+#, php-format
+msgid "%s to an Økoskab"
+msgstr "%s til et Økoskab"
+
+#: functions/engine-subscriptions.php
+#. translators: %s: the freight, e.g. "49,00 kr.".
+#, php-format
+msgid "%s to your door"
+msgstr "%s til døren"
+
+#: functions/engine-subscriptions.php
+#. translators: %s: the freight, e.g. "10,00 kr.".
+#, php-format
+msgid "%s picked up in the shop"
+msgstr "%s ved afhentning i butikken"
+
+#: functions/engine-subscriptions.php
+#. translators: %s: the freight, e.g. "29,00 kr.".
+#, php-format
+msgid "Freight on each delivery: %s."
+msgstr "Fragt pr. levering: %s."

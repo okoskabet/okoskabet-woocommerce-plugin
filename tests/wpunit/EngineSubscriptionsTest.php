@@ -22,6 +22,9 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 	/** @var array<string,mixed> What a GET of one subscription answers. */
 	private array $subscription_answer = array();
 
+	/** @var array<string,mixed> The offer's delivery types and freight, as Økoskabet answers them. */
+	private array $offer_delivery = array('delivery_types' => array('shed_reservation'), 'shipping' => array('shed_reservation' => '0.00'));
+
 	public function setUp(): void
 	{
 		parent::setUp();
@@ -74,7 +77,7 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 		$this->calls[] = array('method' => $method, 'url' => $url, 'body' => isset($args['body']) ? json_decode((string) $args['body'], true) : null);
 
 		if (strpos($url, '/api/v1/subscriptions/offer') !== false) {
-			return $this->answer(200, array('rhythms' => array(array('value' => 'week:2'), array('value' => 'month:1')), 'discount_percent' => 10, 'delivery_types' => array('shed_reservation')));
+			return $this->answer(200, array('rhythms' => array(array('value' => 'week:2'), array('value' => 'month:1')), 'discount_percent' => 10) + $this->offer_delivery);
 		}
 		if (strpos($url, '/api/v1/subscriptions') !== false && $method === 'POST' && preg_match('#/api/v1/subscriptions/?$#', $url)) {
 			[$code, $answer] = $this->create_answer;
@@ -339,6 +342,131 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 	public function test_the_offer_says_which_deliveries_a_subscription_can_have(): void
 	{
 		$this->assertSame(array('shed_reservation'), oko_engine_offer(o_get_merchant())['types']);
+	}
+
+	// --- The freight ----------------------------------------------------------
+
+	public function test_the_freight_is_read_for_the_types_offered_and_none_other(): void
+	{
+		$this->offer_delivery = array(
+			'delivery_types' => array('shed_reservation', 'home_delivery'),
+			'shipping'       => array('shed_reservation' => '29.00', 'home_delivery' => '49.50', 'store_pickup' => '10.00'),
+		);
+
+		$this->assertSame(array('shed_reservation' => 29.0, 'home_delivery' => 49.5), oko_engine_offer(o_get_merchant())['shipping']);
+	}
+
+	public function test_an_offer_kept_from_before_the_freight_is_asked_again(): void
+	{
+		$merchant = o_get_merchant();
+		$key      = 'oko_engine_offer_' . md5((string) $merchant['id'] . '|' . (string) $merchant['api_key']);
+		set_transient($key, array('rhythms' => array('week:2' => 'x'), 'discount' => 10, 'types' => array('shed_reservation')), HOUR_IN_SECONDS);
+		$this->offer_delivery['shipping'] = array('shed_reservation' => '29.00');
+
+		$this->assertSame(array('shed_reservation' => 29.0), oko_engine_offer($merchant)['shipping']);
+	}
+
+	public function test_the_last_offer_from_before_the_freight_stands_with_none(): void
+	{
+		$merchant = o_get_merchant();
+		$key      = 'oko_engine_offer_' . md5((string) $merchant['id'] . '|' . (string) $merchant['api_key']);
+		update_option($key . '_last', array('rhythms' => array('week:2' => 'x'), 'discount' => 10, 'types' => array('shed_reservation')), false);
+
+		remove_filter('pre_http_request', array($this, 'okoskabet'), 1);
+		$down = static function () {
+			return new \WP_Error('http_request_failed', 'down');
+		};
+		add_filter('pre_http_request', $down, 1);
+		try {
+			$offer = oko_engine_offer($merchant);
+		} finally {
+			remove_filter('pre_http_request', $down, 1);
+			add_filter('pre_http_request', array($this, 'okoskabet'), 1, 3);
+		}
+
+		$this->assertSame(10, $offer['discount']);
+		$this->assertSame(array(), $offer['shipping']);
+	}
+
+	public function test_the_freight_in_words(): void
+	{
+		$this->assertSame('', oko_engine_shipping_text(array()));
+		$this->assertSame('', oko_engine_shipping_text(array('shed_reservation' => 0.0, 'home_delivery' => 0.0)));
+
+		$one = oko_engine_shipping_text(array('shed_reservation' => 29.0, 'home_delivery' => 29.0));
+		$this->assertStringContainsString(oko_engine_kroner(29.0), $one);
+		$this->assertStringNotContainsString('door', $one);
+
+		$each = oko_engine_shipping_text(array('shed_reservation' => 29.0, 'home_delivery' => 49.5, 'store_pickup' => 0.0));
+		$this->assertStringContainsString(sprintf('%s to an Økoskab', oko_engine_kroner(29.0)), $each);
+		$this->assertStringContainsString(sprintf('%s to your door', oko_engine_kroner(49.5)), $each);
+		$this->assertStringNotContainsString('shop', $each);
+	}
+
+	public function test_the_product_says_the_freight_beside_the_subscription(): void
+	{
+		$this->offer_delivery['shipping'] = array('shed_reservation' => '29.00');
+		$this->assertStringContainsString(oko_engine_kroner(29.0), $this->choice());
+	}
+
+	public function test_without_freight_the_product_says_none(): void
+	{
+		$this->assertStringNotContainsString('okoskabet-subscription-freight', $this->choice());
+	}
+
+	public function test_my_account_says_the_freight_for_where_the_subscription_goes(): void
+	{
+		$this->offer_delivery = array(
+			'delivery_types' => array('shed_reservation', 'home_delivery'),
+			'shipping'       => array('shed_reservation' => '29.00', 'home_delivery' => '49.50'),
+		);
+		$html = $this->account_page(array('type' => 'home_delivery'));
+
+		$this->assertStringContainsString(sprintf('Freight on each delivery: %s.', oko_engine_kroner(49.5)), $html);
+		$this->assertStringNotContainsString(oko_engine_kroner(29.0), $html);
+	}
+
+	public function test_a_cancelled_subscription_says_no_freight(): void
+	{
+		$this->offer_delivery['shipping'] = array('shed_reservation' => '29.00');
+		$html = $this->account_page(array('type' => 'shed_reservation'), 'ended');
+
+		$this->assertStringNotContainsString('Freight on each delivery', $html);
+	}
+
+	public function test_my_account_says_no_freight_where_there_is_none(): void
+	{
+		$this->assertStringNotContainsString('Freight on each delivery', $this->account_page(array('type' => 'shed_reservation')));
+	}
+
+	private function choice(): string
+	{
+		global $product;
+		$product = $this->a_product();
+		ob_start();
+		oko_engine_render_choice();
+
+		return (string) ob_get_clean();
+	}
+
+	/** @param array<string,mixed> $delivery */
+	private function account_page(array $delivery, string $status = 'active'): string
+	{
+		$user = self::factory()->user->create(array('role' => 'customer'));
+		update_user_meta($user, OKO_ENGINE_USER_META, array(77 => 'default'));
+		wp_set_current_user($user);
+		$this->subscription_answer = array(
+			'id'         => 77,
+			'status'     => $status,
+			'rhythm'     => array('value' => 'week:2'),
+			'delivery'   => $delivery,
+			'lines'      => array(array('title' => 'Grøntkasse', 'quantity' => 1)),
+			'deliveries' => array(array('id' => 2, 'status' => 'planned', 'delivery_date' => '2026-12-21')),
+		);
+		ob_start();
+		oko_engine_render_account();
+
+		return (string) ob_get_clean();
 	}
 
 	private function checkout_errors(string $chosen_rate): \WP_Error
