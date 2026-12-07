@@ -111,35 +111,35 @@ class Settings_Page extends Base {
 					$this->text_row(
 						'_batch_field',
 						$settings,
-						\__( 'Batches: the product field', O_TEXTDOMAIN ),
+						\__( 'The product field', O_TEXTDOMAIN ),
 						\__( 'The product field that lists your batches, one row per batch, e.g. an ACF repeater. Its best-before dates, quantities and batch numbers go to Økoskabet with your products and with each order line, so the packing slip can show them. Every row is sent, also those with nothing left. Empty: nothing is sent.', O_TEXTDOMAIN ),
 						'batch_oversigt'
 					);
 					$this->text_row(
 						'_batch_date_subfield',
 						$settings,
-						\__( 'Batches: best-before date', O_TEXTDOMAIN ),
+						\__( 'Best-before date', O_TEXTDOMAIN ),
 						\__( 'The name of the field in each row that holds the best-before date.', O_TEXTDOMAIN ),
 						'holdbarhedsdato'
 					);
 					$this->text_row(
 						'_batch_date_format',
 						$settings,
-						\__( 'Batches: date format', O_TEXTDOMAIN ),
+						\__( 'Date format', O_TEXTDOMAIN ),
 						\__( 'How the date is written, in PHP\'s notation: d/m/Y is 15/12/2026, Y-m-d is 2026-12-15. A date stored by an ACF date picker is read either way.', O_TEXTDOMAIN ),
 						'd/m/Y'
 					);
 					$this->text_row(
 						'_batch_quantity_subfield',
 						$settings,
-						\__( 'Batches: quantity', O_TEXTDOMAIN ),
+						\__( 'Quantity', O_TEXTDOMAIN ),
 						\__( 'The name of the field in each row that holds how many you have of the batch. Optional.', O_TEXTDOMAIN ),
 						'antal_enheder'
 					);
 					$this->text_row(
 						'_batch_number_subfield',
 						$settings,
-						\__( 'Batches: batch number', O_TEXTDOMAIN ),
+						\__( 'Batch number', O_TEXTDOMAIN ),
 						\__( 'The name of the field in each row that holds the batch number. Optional: leave it empty if your batches have no number. The row\'s place in the list is not sent as one.', O_TEXTDOMAIN ),
 						''
 					);

@@ -2599,7 +2599,7 @@ msgid "This shipping method is for adding to an order you have already placed. W
 msgstr ""
 
 #: backend/Settings_Page.php
-msgid "Batches: the product field"
+msgid "The product field"
 msgstr ""
 
 #: backend/Settings_Page.php
@@ -2607,7 +2607,7 @@ msgid "The product field that lists your batches, one row per batch, e.g. an ACF
 msgstr ""
 
 #: backend/Settings_Page.php
-msgid "Batches: best-before date"
+msgid "Best-before date"
 msgstr ""
 
 #: backend/Settings_Page.php
@@ -2615,7 +2615,7 @@ msgid "The name of the field in each row that holds the best-before date."
 msgstr ""
 
 #: backend/Settings_Page.php
-msgid "Batches: date format"
+msgid "Date format"
 msgstr ""
 
 #: backend/Settings_Page.php
@@ -2623,7 +2623,7 @@ msgid "How the date is written, in PHP's notation: d/m/Y is 15/12/2026, Y-m-d is
 msgstr ""
 
 #: backend/Settings_Page.php
-msgid "Batches: quantity"
+msgid "Quantity"
 msgstr ""
 
 #: backend/Settings_Page.php
@@ -2631,7 +2631,7 @@ msgid "The name of the field in each row that holds how many you have of the bat
 msgstr ""
 
 #: backend/Settings_Page.php
-msgid "Batches: batch number"
+msgid "Batch number"
 msgstr ""
 
 #: backend/Settings_Page.php
