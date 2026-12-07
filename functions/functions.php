@@ -1182,6 +1182,11 @@ function oko_print_checkout_layout_script(string $separate_label): void
 	$pre_url    = wp_json_encode(oko_checkout_url_for_mode(true));
 	$normal_url = wp_json_encode(oko_checkout_url_for_mode(false));
 
+	// No `<` in this script, not even in a comparison: a block theme draws the
+	// classic checkout before wptexturize runs over the page, and wptexturize
+	// reads `j<bs.length` as the start of a tag, loses its place in the script
+	// and turns every `&&` after it into `&#038;&#038;` — a syntax error, so
+	// none of it ran (7/12-2026). Written `bs.length>j`.
 	echo <<<HTML
 <script>(function(){
 	var SPLIT_ON={$split_on},PRE_ORDER_URL={$pre_url},NORMAL_URL={$normal_url};
@@ -1200,7 +1205,7 @@ function oko_print_checkout_layout_script(string $separate_label): void
 		// the same width above them. Never wider than the cell it sits in.
 		choice.style.cssText='position:absolute;left:'+pad+';right:'+pad+';bottom:16px;display:grid;gap:8px;';
 		var bs=choice.querySelectorAll('.okoskabet-pre-order-toggle');
-		for(var j=0;j<bs.length;j++){bs[j].style.margin='0';bs[j].style.whiteSpace='normal';}
+		for(var j=0;bs.length>j;j++){bs[j].style.margin='0';bs[j].style.whiteSpace='normal';}
 		th.appendChild(choice);
 
 		// How narrow a column may get before the two buttons go one above the
@@ -1220,7 +1225,7 @@ function oko_print_checkout_layout_script(string $separate_label): void
 		// back as the whole cell, which would have put the two buttons under
 		// each other at every width.
 		var floor=0;
-		for(j=0;j<bs.length;j++){
+		for(j=0;bs.length>j;j++){
 			bs[j].style.whiteSpace='nowrap';
 			bs[j].style.width='max-content';
 			floor=Math.max(floor,Math.ceil(bs[j].getBoundingClientRect().width));
@@ -1240,12 +1245,12 @@ function oko_print_checkout_layout_script(string $separate_label): void
 			var sel=shipping.querySelector('select[name="okoDeliveryDates"], #okoskabet_pickup_date');
 			var j;
 			if(!sel||!sel.offsetParent){
-				for(j=0;j<bs.length;j++){bs[j].style.minHeight='';}
+				for(j=0;bs.length>j;j++){bs[j].style.minHeight='';}
 				choice.style.top='auto';choice.style.bottom='16px';
 				return;
 			}
 			var row=shipping.getBoundingClientRect(), box=sel.getBoundingClientRect();
-			for(j=0;j<bs.length;j++){bs[j].style.minHeight=Math.round(box.height)+'px';}
+			for(j=0;bs.length>j;j++){bs[j].style.minHeight=Math.round(box.height)+'px';}
 			var top=Math.round(box.bottom-row.top)-choice.offsetHeight;
 			choice.style.bottom='auto';
 			choice.style.top=Math.max(48,top)+'px';
@@ -1272,7 +1277,7 @@ function oko_print_checkout_layout_script(string $separate_label): void
 		list.style.cssText='list-style:none;margin:0;padding:0;';
 		// Out of WooCommerce's own list, the theme's spacing between radio and
 		// label no longer reaches these, so they bring their own.
-		for(var i=0;i<marks.length;i++){
+		for(var i=0;marks.length>i;i++){
 			var li=marks[i].closest('li');
 			if(!li){continue;}
 			li.style.cssText='display:flex;align-items:center;gap:10px;margin:0;';
@@ -1308,7 +1313,7 @@ function oko_print_checkout_layout_script(string $separate_label): void
 	function okoskabetKeepTyped(){
 		try{
 			var out={},fs=okoskabetFields();
-			for(var i=0;i<fs.length;i++){
+			for(var i=0;fs.length>i;i++){
 				// Named one by one, not matched on "okoskabet": the choice
 				// being made decides these four and the server fills them in
 				// again, but it decides nothing about the flat the customer
@@ -1329,7 +1334,7 @@ function oko_print_checkout_layout_script(string $separate_label): void
 		if(!saved){return;}
 		try{saved=JSON.parse(saved);}catch(err){return;}
 		var fs=okoskabetFields(),touched=false;
-		for(var i=0;i<fs.length;i++){
+		for(var i=0;fs.length>i;i++){
 			// Never over the server's own answer: it knows things the customer
 			// does not type, and a field it filled is a field it meant.
 			if(!fs[i].name||fs[i].value||!saved[fs[i].name]){continue;}
