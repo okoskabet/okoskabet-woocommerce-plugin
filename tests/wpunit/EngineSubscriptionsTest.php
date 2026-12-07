@@ -434,6 +434,28 @@ class EngineSubscriptionsTest extends \Codeception\TestCase\WPTestCase
 		$this->assertStringNotContainsString('Freight on each delivery', $html);
 	}
 
+	public function test_kroner_that_end_in_a_full_stop_get_no_second_one(): void
+	{
+		// Danish kroner, "29,00 kr.", as the shops write them.
+		$symbol = static function (): string {
+			return 'kr.';
+		};
+		$position = get_option('woocommerce_currency_pos');
+		add_filter('woocommerce_currency_symbol', $symbol);
+		update_option('woocommerce_currency_pos', 'right_space');
+		try {
+			$this->assertStringEndsWith('kr.', oko_engine_kroner(29.0));
+			$this->offer_delivery['shipping'] = array('shed_reservation' => '29.00');
+
+			$this->assertStringContainsString('Freight on each delivery after the first: ' . oko_engine_kroner(29.0) . '<', $this->choice());
+			$this->assertStringNotContainsString('kr..', $this->choice());
+			$this->assertStringNotContainsString('kr..', $this->account_page(array('type' => 'shed_reservation')));
+		} finally {
+			remove_filter('woocommerce_currency_symbol', $symbol);
+			update_option('woocommerce_currency_pos', $position);
+		}
+	}
+
 	public function test_my_account_says_no_freight_where_there_is_none(): void
 	{
 		$this->assertStringNotContainsString('Freight on each delivery', $this->account_page(array('type' => 'shed_reservation')));

@@ -209,6 +209,15 @@ function oko_engine_kroner(float $kroner): string
 }
 
 /**
+ * A sentence that may end in an amount, with one full stop: kroner written
+ * "49,50 kr." already carry it, and "%s." would give them two.
+ */
+function oko_engine_sentence(string $sentence): string
+{
+	return (string) preg_replace('/\.\.$/u', '.', $sentence);
+}
+
+/**
  * The freight on the deliveries after the first, in words, or '' when there
  * is none. One price when every type costs the same; otherwise each type
  * that costs anything, by name.
@@ -226,7 +235,7 @@ function oko_engine_shipping_text(array $shipping): string
 
 	if (count(array_unique($shipping)) === 1) {
 		/* translators: %s: the freight, e.g. "29,00 kr.". */
-		return sprintf(__('Freight on each delivery after the first: %s.', O_TEXTDOMAIN), oko_engine_kroner(reset($shipping)));
+		return oko_engine_sentence(sprintf(__('Freight on each delivery after the first: %s.', O_TEXTDOMAIN), oko_engine_kroner(reset($shipping))));
 	}
 
 	$names = array(
@@ -246,7 +255,7 @@ function oko_engine_shipping_text(array $shipping): string
 	}
 
 	/* translators: %s: the freight by delivery type, e.g. "29,00 kr. to an Økoskab, 49,00 kr. to your door". */
-	return $parts ? sprintf(__('Freight on each delivery after the first: %s.', O_TEXTDOMAIN), implode(', ', $parts)) : '';
+	return $parts ? oko_engine_sentence(sprintf(__('Freight on each delivery after the first: %s.', O_TEXTDOMAIN), implode(', ', $parts))) : '';
 }
 
 /**
@@ -1340,7 +1349,7 @@ function oko_engine_render_account(): void
 			<?php if ($freight > 0 && $status !== 'ended') : ?>
 				<p><?php
 					/* translators: %s: the freight, e.g. "49,00 kr.". */
-					echo esc_html(sprintf(__('Freight on each delivery: %s.', O_TEXTDOMAIN), oko_engine_kroner($freight)));
+					echo esc_html(oko_engine_sentence(sprintf(__('Freight on each delivery: %s.', O_TEXTDOMAIN), oko_engine_kroner($freight))));
 				?></p>
 			<?php endif; ?>
 			<?php if ($next && $next['status'] !== 'skipped') : ?>
