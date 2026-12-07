@@ -77,6 +77,9 @@ class SettingsBoxesTest extends \Codeception\TestCase\WPTestCase {
 		$_GET     = array();
 		remove_filter( 'pre_http_request', array( $this, 'no_network' ) );
 		parent::tearDown();
+		// The database is rolled back, the statics are not: the next test
+		// must not meet this test's merchants or settings row.
+		$this->forget_statics();
 	}
 
 	// ------------------------------------------------------------------
@@ -279,17 +282,23 @@ class SettingsBoxesTest extends \Codeception\TestCase\WPTestCase {
 
 	/** The settings page's main form, drawn as for a fresh request. */
 	private function draw_main_form(): string {
-		// CMB2 keeps the row and the box (with every field it was ever given)
-		// in statics between calls; a request starts without either.
+		$this->forget_statics();
+
+		ob_start();
+		include O_PLUGIN_ROOT . 'backend/views/settings.php';
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * CMB2 keeps the row and the box (with every field it was ever given) in
+	 * statics, and Merchants its config; a request starts without any.
+	 */
+	private function forget_statics(): void {
 		$sets = new \ReflectionProperty( \CMB2_Options::class, 'option_sets' );
 		$sets->setAccessible( true );
 		$sets->setValue( null, array() );
 		\CMB2_Boxes::remove( O_TEXTDOMAIN . '_options' );
 		Merchants::purge_config_cache();
-
-		ob_start();
-		include O_PLUGIN_ROOT . 'backend/views/settings.php';
-		return (string) ob_get_clean();
 	}
 
 	private function main_form_as_submitted(): array {
