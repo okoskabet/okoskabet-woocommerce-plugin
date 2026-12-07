@@ -17,9 +17,10 @@
  *
  *   - CMB2 fields on the main page, and WooCommerce's own field helpers, by
  *     their `'id'`: `_api_key`, `okoskabet_free_packaging`.
- *   - Form fields in an extra's panel by their `name`, with a row number
- *     written `[]`, and — when the panel saves into an option of its own — that
- *     option's key in front: `okoskabet_packaging_fee:rules[][amount]`.
+ *   - Form fields in an extra's panel, or in a box of the settings page's
+ *     own, by their `name`, with a row number written `[]`, and — when the
+ *     panel saves into an option of its own — that option's key in front:
+ *     `okoskabet_packaging_fee:rules[][amount]`.
  *   - Shipping-method fields as `shipping:` and the key, once for all three
  *     methods, since they share them: `shipping:tiers`.
  *
@@ -118,8 +119,10 @@ const OKO_GUIDE_NOT_SETTINGS = array(
 function oko_guide_integration_ids(): array {
 	$ids = array();
 
-	foreach ( glob( oko_guide_root() . '/integrations/*.php' ) as $path ) {
-		$file = 'integrations/' . basename( $path );
+	// The settings page's own boxes under "Extra features" are read the same way.
+	$paths = array_merge( glob( oko_guide_root() . '/integrations/*.php' ), array( oko_guide_root() . '/backend/Settings_Page.php' ) );
+	foreach ( $paths as $path ) {
+		$file = basename( dirname( $path ) ) . '/' . basename( $path );
 		$src  = oko_guide_source( $file );
 
 		$prefix = preg_match( "/const\s+OPTION_KEY\s*=\s*'([^']+)'/", $src, $m ) ? $m[1] . ':' : '';

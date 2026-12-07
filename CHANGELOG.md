@@ -4,6 +4,15 @@ All notable changes to the Økoskabet WooCommerce Plugin will be documented in t
 
 ## Ikke udgivet
 
+= Batches og abonnementer under »Ekstra funktioner« =
+
+Indstillingerne for batches og »Abonnementer gennem Økoskabet« er flyttet fra
+standardindstillingerne ned under »Ekstra funktioner«. De ligger nu hver i sin
+hvide boks og har hver sin gem-knap. Værdierne ligger samme sted som før, så
+en butiks indstillinger følger med uden videre. Når en af boksene gemmes,
+ændres kun dens egne felter, og når standardindstillingerne gemmes, røres
+boksenes felter ikke.
+
 = Kassens layout-script kører igen i bloktemaer =
 
 I en butik med et bloktema og den klassiske kasse stoppede kassens

@@ -46,6 +46,26 @@ msgstr ""
 msgid "Features beyond the basics. Each one is switched on and off on its own."
 msgstr ""
 
+#: backend/Settings_Page.php
+msgid "Batches"
+msgstr ""
+
+#: backend/Settings_Page.php
+msgid "Batch settings saved."
+msgstr ""
+
+#: backend/Settings_Page.php
+msgid "Save batches"
+msgstr ""
+
+#: backend/Settings_Page.php
+msgid "Subscription setting saved."
+msgstr ""
+
+#: backend/Settings_Page.php
+msgid "Save subscription setting"
+msgstr ""
+
 #: backend/Settings_Page.php:82
 msgid "okoskabet-woocommerce-plugin Settings"
 msgstr ""
@@ -2578,43 +2598,43 @@ msgstr ""
 msgid "This shipping method is for adding to an order you have already placed. Write that order's number in the field for it, or choose another shipping method."
 msgstr ""
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "Batches: the product field"
 msgstr ""
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "The product field that lists your batches, one row per batch, e.g. an ACF repeater. Its best-before dates, quantities and batch numbers go to Økoskabet with your products and with each order line, so the packing slip can show them. Every row is sent, also those with nothing left. Empty: nothing is sent."
 msgstr ""
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "Batches: best-before date"
 msgstr ""
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "The name of the field in each row that holds the best-before date."
 msgstr ""
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "Batches: date format"
 msgstr ""
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "How the date is written, in PHP's notation: d/m/Y is 15/12/2026, Y-m-d is 2026-12-15. A date stored by an ACF date picker is read either way."
 msgstr ""
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "Batches: quantity"
 msgstr ""
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "The name of the field in each row that holds how many you have of the batch. Optional."
 msgstr ""
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "Batches: batch number"
 msgstr ""
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "The name of the field in each row that holds the batch number. Optional: leave it empty if your batches have no number. The row's place in the list is not sent as one."
 msgstr ""
 
@@ -2903,11 +2923,11 @@ msgstr ""
 msgid "That did not work (%s)."
 msgstr ""
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "Subscriptions through Økoskabet"
 msgstr ""
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid ""
 "Products you tick \"Subscription through Økoskabet\" on can be bought as a "
 "subscription, with the rhythms and the discount you have switched on with "
