@@ -4,6 +4,16 @@ All notable changes to the Økoskabet WooCommerce Plugin will be documented in t
 
 ## Ikke udgivet
 
+= Kassens layout-script kører igen i bloktemaer =
+
+I en butik med et bloktema og den klassiske kasse stoppede kassens
+layout-script med en fejl i browseren. Det er scriptet, der lægger knapperne
+for normal ordre og forudbestilling ind i fragtfeltet, viser butikkens egen
+overskrift over de andre fragtmuligheder og beholder det, kunden har skrevet,
+ved skift mellem normal ordre og forudbestilling. WordPress' typografi gjorde
+`&&` i scriptet til `&#038;&#038;`. Scriptet er skrevet om, så det ikke
+længere sker. Klassiske temaer som Gaardmesters var ikke ramt.
+
 = Abonnementer gennem Økoskabets egen motor =
 
 Butikken kan nu sælge varer som abonnement, hvor Økoskabet styrer
