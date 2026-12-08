@@ -559,6 +559,18 @@ class Merchants extends Base {
 		self::save_config( $config );
 	}
 
+	/**
+	 * Resolve a merchant's API base URL — staging vs production.
+	 *
+	 * Nothing here calls it any more: every call goes through
+	 * `oko_api_request()`. It stays as a stand-in for `o_merchant_api_url()`
+	 * because open branches still call it, and a merge that brought one of
+	 * those calls back would otherwise stop the shop with a fatal error.
+	 */
+	public static function api_url_for( array $merchant ): string {
+		return \o_merchant_api_url( $merchant );
+	}
+
 	// =========================================================================
 	// Admin UI
 	// =========================================================================

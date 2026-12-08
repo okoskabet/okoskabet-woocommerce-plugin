@@ -4,7 +4,7 @@
  * What the shop runs, told to Økoskabet on every call.
  *
  * In a file of its own so the standalone tests can load it without the rest
- * of the plugin, and so see it in a shop with no WooCommerce at all.
+ * of the plugin, and so try it on a WooCommerce that cannot say its version.
  *
  * @package okoskabet_woocommerce_plugin
  */

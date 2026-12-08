@@ -12,8 +12,8 @@ use okoskabet_woocommerce_plugin\Rest\OkoRest;
  * are a contract with the backend, which reads exactly these names, so each
  * place that calls Økoskabet is checked here by what actually goes out on the
  * wire. That a new place cannot slip past `oko_api_request()` is the
- * standalone test's job (test-client-headers.php), as is a shop with no
- * WooCommerce at all.
+ * standalone test's job (test-client-headers.php), as is a WooCommerce that
+ * cannot say its version: here WC_VERSION is always defined.
  */
 class ClientHeadersTest extends \Codeception\TestCase\WPTestCase
 {

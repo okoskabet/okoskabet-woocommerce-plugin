@@ -79,6 +79,7 @@ function oko_test_reset(): void {
 	// checkout, where one has been typed. Tests about a basket with no address
 	// yet clear it themselves.
 	oko_test_set_postcode( '2791' );
+	$GLOBALS['oko_test_wp_version'] = '6.9';
 }
 
 /**
@@ -140,8 +141,7 @@ function checked( $a, $b = true, $echo = true ) { return ''; }
 function admin_url( $path = '' ) { return 'https://example.test/wp-admin/' . ltrim( $path, '/' ); }
 function wp_create_nonce( $action ) { return 'nonce'; }
 
-/** @var string What get_bloginfo('version') answers; a test may set it. */
-$GLOBALS['oko_test_wp_version'] = '6.9';
+/** What get_bloginfo('version') answers: `$GLOBALS['oko_test_wp_version']`, reset per test. */
 function get_bloginfo( $show = '', $filter = 'raw' ) { return $show === 'version' ? $GLOBALS['oko_test_wp_version'] : ''; }
 
 /** WordPress own date formatter, so headings format as they do live. */
