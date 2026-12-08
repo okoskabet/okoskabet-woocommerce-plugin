@@ -13,6 +13,11 @@ en butiks indstillinger følger med uden videre. Når en af boksene gemmes,
 ændres kun dens egne felter, og når standardindstillingerne gemmes, røres
 boksenes felter ikke.
 
+Beskeden om, at noget er gemt, vises nu kun lige efter gemningen. Før kom
+den igen, hvis siden blev genindlæst, eller standardindstillingerne blev gemt
+bagefter. Det gjaldt også leveringsundtagelser, emballagegebyr, delt kasse og
+butikkerne.
+
 = Kassens layout-script kører igen i bloktemaer =
 
 I en butik med et bloktema og den klassiske kasse stoppede kassens

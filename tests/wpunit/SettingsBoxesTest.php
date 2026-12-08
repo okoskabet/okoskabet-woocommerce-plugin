@@ -128,6 +128,35 @@ class SettingsBoxesTest extends \Codeception\TestCase\WPTestCase {
 		);
 	}
 
+	public function test_the_box_style_is_printed_again_on_the_next_page(): void {
+		foreach ( array( 'first', 'second' ) as $page ) {
+			ob_start();
+			do_action( 'okoskabet_after_settings_form' );
+			$html = (string) ob_get_clean();
+			$this->assertSame( 1, substr_count( $html, '.oko-extra-box {' ), "the $page page has the box style once" );
+			$this->forget_statics();
+		}
+	}
+
+	public function test_every_saved_flag_is_taken_out_of_the_address_again(): void {
+		$removable = wp_removable_query_args();
+		foreach ( Settings_Page::SAVED_FLAGS as $flag ) {
+			$this->assertContains( $flag, $removable, "$flag would say \"saved\" again on the next save or reload" );
+		}
+	}
+
+	public function test_every_saved_flag_a_panel_sets_is_listed(): void {
+		$set = array();
+		foreach ( array_merge( glob( O_PLUGIN_ROOT . 'backend/*.php' ), glob( O_PLUGIN_ROOT . 'integrations/*.php' ) ) as $file ) {
+			preg_match_all( "/'(oko_[a-z_]+_(?:saved|deleted))'/", (string) file_get_contents( $file ), $found );
+			$set = array_merge( $set, $found[1] );
+		}
+		$this->assertNotEmpty( $set, 'the panels are read at all' );
+		foreach ( array_unique( $set ) as $flag ) {
+			$this->assertContains( $flag, Settings_Page::SAVED_FLAGS, "$flag is set by a panel but not removable" );
+		}
+	}
+
 	// ------------------------------------------------------------------
 	// A box saved: everything else is left as it was
 	// ------------------------------------------------------------------
@@ -299,6 +328,10 @@ class SettingsBoxesTest extends \Codeception\TestCase\WPTestCase {
 		$sets->setValue( null, array() );
 		\CMB2_Boxes::remove( O_TEXTDOMAIN . '_options' );
 		Merchants::purge_config_cache();
+		// One request prints the box style once; each test is a request.
+		$printed = new \ReflectionProperty( Settings_Page::class, 'box_style_printed' );
+		$printed->setAccessible( true );
+		$printed->setValue( null, false );
 	}
 
 	private function main_form_as_submitted(): array {
