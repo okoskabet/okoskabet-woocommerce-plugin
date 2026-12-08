@@ -559,13 +559,6 @@ class Merchants extends Base {
 		self::save_config( $config );
 	}
 
-	/**
-	 * Resolve a merchant's API base URL — staging vs production.
-	 */
-	public static function api_url_for( array $merchant ): string {
-		return ! empty( $merchant['staging'] ) ? 'https://staging.okoskabet.dk' : 'https://okoskabet.dk';
-	}
-
 	// =========================================================================
 	// Admin UI
 	// =========================================================================
@@ -1340,12 +1333,7 @@ class Merchants extends Base {
 			return;
 		}
 
-		$response = wp_remote_get( self::api_url_for( $merchant ) . '/api/v1/configuration', array(
-			'timeout' => 10,
-			'headers' => array(
-				'Authorization' => $merchant['api_key'],
-			),
-		) );
+		$response = \oko_api_request( $merchant, 'GET', '/api/v1/configuration', null, 10 );
 
 		if ( is_wp_error( $response ) ) {
 			$this->redirect_back( array( 'oko_merchants_tested' => rawurlencode( $response->get_error_message() ) ) );

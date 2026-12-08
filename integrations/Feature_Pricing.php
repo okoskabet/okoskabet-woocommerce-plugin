@@ -122,13 +122,7 @@ class Feature_Pricing extends Base {
 			return null;
 		}
 
-		$response = wp_remote_get(
-			\o_merchant_api_url( $merchant ) . '/api/v1/configuration',
-			array(
-				'timeout' => 10,
-				'headers' => array( 'Authorization' => $merchant['api_key'] ),
-			)
-		);
+		$response = \oko_api_request( $merchant, 'GET', '/api/v1/configuration', null, 10 );
 
 		if ( is_wp_error( $response ) || wp_remote_retrieve_response_code( $response ) !== 200 ) {
 			return null;

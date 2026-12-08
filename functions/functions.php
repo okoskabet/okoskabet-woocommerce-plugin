@@ -135,6 +135,10 @@ function o_shipping_methods_transient_key(string $merchant_id): string
  * answer is handed back untouched: what a refusal means differs at every call
  * site, and only the caller knows.
  *
+ * Every call also says which versions the shop runs (`oko_client_headers()`).
+ * That only holds while every call comes through here, so a standalone test
+ * fails on any other place in the plugin that makes an HTTP call itself.
+ *
  * @param array<string,mixed> $merchant The merchant record.
  * @param string              $method   `GET`, `POST`, `PUT` or `DELETE`.
  * @param string              $path     The path under the account's API root.
@@ -144,12 +148,10 @@ function o_shipping_methods_transient_key(string $merchant_id): string
  */
 function oko_api_request(array $merchant, string $method, string $path, ?string $body = null, int $timeout = 15)
 {
-	$headers = array('Authorization' => (string) ($merchant['api_key'] ?? ''));
-
 	$args = array(
 		'method'  => $method,
 		'timeout' => $timeout,
-		'headers' => $headers,
+		'headers' => array('Authorization' => (string) ($merchant['api_key'] ?? '')) + oko_client_headers(),
 	);
 
 	// Only with something to describe. `Content-Type: application/json` on a
