@@ -1464,6 +1464,26 @@ msgstr "Ekstra funktioner"
 msgid "Features beyond the basics. Each one is switched on and off on its own."
 msgstr "Funktioner ud over det grundlæggende. Hver af dem slås til og fra for sig."
 
+#: backend/Settings_Page.php
+msgid "Batches"
+msgstr "Batches"
+
+#: backend/Settings_Page.php
+msgid "Batch settings saved."
+msgstr "Indstillingerne for batches er gemt."
+
+#: backend/Settings_Page.php
+msgid "Save batches"
+msgstr "Gem batches"
+
+#: backend/Settings_Page.php
+msgid "Subscription setting saved."
+msgstr "Indstillingen for abonnementer er gemt."
+
+#: backend/Settings_Page.php
+msgid "Save subscription setting"
+msgstr "Gem indstillingen for abonnementer"
+
 msgid "Split delivery"
 msgstr "Opdelt levering"
 
@@ -1919,43 +1939,43 @@ msgstr "Kommissionssalg gennem Økoskabet (%1$s). Betalt til Foodshipper, og kun
 msgid "Økoskabet already has commission sale %s as another order, so this one may be a second order for the same goods. Check before you pack it. Cancelling this one does not touch the sale at Økoskabet."
 msgstr "Økoskabet har allerede kommissionssalg %s som en anden ordre, så denne kan være en ordre nummer to på de samme varer. Tjek den, før du pakker. Annullerer du denne, rører det ikke salget hos Økoskabet."
 
-#: backend/views/settings.php
-msgid "Batches: the product field"
-msgstr "Batches: varens felt"
+#: backend/Settings_Page.php
+msgid "The product field"
+msgstr "Varens felt"
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "The product field that lists your batches, one row per batch, e.g. an ACF repeater. Its best-before dates, quantities and batch numbers go to Økoskabet with your products and with each order line, so the packing slip can show them. Every row is sent, also those with nothing left. Empty: nothing is sent."
 msgstr "Varefeltet med jeres batches, én række pr. batch, fx et ACF-gentagelsesfelt. Holdbarhedsdato, antal og batchnummer sendes til Økoskabet med jeres varer og på hver ordrelinje, så følgesedlen kan vise dem. Alle rækker sendes, også dem, der ikke er flere af. Tomt: intet sendes."
 
-#: backend/views/settings.php
-msgid "Batches: best-before date"
-msgstr "Batches: holdbarhedsdato"
+#: backend/Settings_Page.php
+msgid "Best-before date"
+msgstr "Holdbarhedsdato"
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "The name of the field in each row that holds the best-before date."
 msgstr "Navnet på feltet i hver række, der har holdbarhedsdatoen."
 
-#: backend/views/settings.php
-msgid "Batches: date format"
-msgstr "Batches: datoformat"
+#: backend/Settings_Page.php
+msgid "Date format"
+msgstr "Datoformat"
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "How the date is written, in PHP's notation: d/m/Y is 15/12/2026, Y-m-d is 2026-12-15. A date stored by an ACF date picker is read either way."
 msgstr "Hvordan datoen er skrevet, i PHP's notation: d/m/Y er 15/12/2026, Y-m-d er 2026-12-15. En dato gemt af ACF's datovælger læses under alle omstændigheder."
 
-#: backend/views/settings.php
-msgid "Batches: quantity"
-msgstr "Batches: antal"
+#: backend/Settings_Page.php
+msgid "Quantity"
+msgstr "Antal"
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "The name of the field in each row that holds how many you have of the batch. Optional."
 msgstr "Navnet på feltet i hver række, der har, hvor mange I har af batchen. Valgfrit."
 
-#: backend/views/settings.php
-msgid "Batches: batch number"
-msgstr "Batches: batchnummer"
+#: backend/Settings_Page.php
+msgid "Batch number"
+msgstr "Batchnummer"
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "The name of the field in each row that holds the batch number. Optional: leave it empty if your batches have no number. The row's place in the list is not sent as one."
 msgstr "Navnet på feltet i hver række, der har batchnummeret. Valgfrit: lad det stå tomt, hvis jeres batches ikke har et nummer. Rækkens plads på listen sendes ikke som nummer."
 
@@ -2244,11 +2264,11 @@ msgstr "Gemt. Økoskabet har fået besked."
 msgid "That did not work (%s)."
 msgstr "Det lykkedes ikke (%s)."
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid "Subscriptions through Økoskabet"
 msgstr "Abonnementer gennem Økoskabet"
 
-#: backend/views/settings.php
+#: backend/Settings_Page.php
 msgid ""
 "Products you tick \"Subscription through Økoskabet\" on can be bought as a "
 "subscription, with the rhythms and the discount you have switched on with "
