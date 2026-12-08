@@ -409,19 +409,14 @@ class OkoRest extends Base
 		// of "8000&maximum_days_in_future=366" from the public route became a
 		// second parameter on our call to Økoskabet, made with the merchant's
 		// key — and an address with an "&" in it was cut short.
-		$request_url = \add_query_arg(array(
+		$request_path = \add_query_arg(array(
 			'delivery_dates'         => 'true',
 			'maximum_days_in_future' => $maximum_days_in_future,
 			'zipcode'                => rawurlencode(self::query_text($params['zip'] ?? '')),
 			'address'                => rawurlencode(self::query_text($params['address'] ?? '')),
-		), Merchants::api_url_for($merchant) . '/api/v1/sheds/');
+		), '/api/v1/sheds/');
 
-		$response = \wp_remote_get($request_url, array(
-			'timeout' => 15,
-			'headers' => array(
-				'Authorization' => $merchant['api_key'],
-			),
-		));
+		$response = \oko_api_request($merchant, 'GET', $request_path);
 
 		if (\is_wp_error($response)) {
 			return new \WP_Error('api_error', $response->get_error_message(), array('status' => 502));
@@ -510,17 +505,12 @@ class OkoRest extends Base
 			$maximum_days_in_future = $default_days;
 		}
 
-		$request_url = \add_query_arg(array(
+		$request_path = \add_query_arg(array(
 			'maximum_days_in_future' => $maximum_days_in_future,
 			'postal_code'            => rawurlencode(self::query_text($params['zip'] ?? '')),
-		), Merchants::api_url_for($merchant) . '/api/v1/home_delivery');
+		), '/api/v1/home_delivery');
 
-		$response = \wp_remote_get($request_url, array(
-			'timeout' => 15,
-			'headers' => array(
-				'Authorization' => $merchant['api_key'],
-			),
-		));
+		$response = \oko_api_request($merchant, 'GET', $request_path);
 
 		if (\is_wp_error($response)) {
 			return new \WP_Error('api_error', $response->get_error_message(), array('status' => 502));
@@ -600,17 +590,12 @@ class OkoRest extends Base
 			$maximum_days_in_future = $default_days;
 		}
 
-		$request_url = \add_query_arg(array(
+		$request_path = \add_query_arg(array(
 			'delivery_dates'         => 'true',
 			'maximum_days_in_future' => $maximum_days_in_future,
-		), Merchants::api_url_for($merchant) . '/api/v1/store_pickup');
+		), '/api/v1/store_pickup');
 
-		$response = \wp_remote_get($request_url, array(
-			'timeout' => 15,
-			'headers' => array(
-				'Authorization' => $merchant['api_key'],
-			),
-		));
+		$response = \oko_api_request($merchant, 'GET', $request_path);
 
 		if (\is_wp_error($response)) {
 			return new \WP_Error('api_error', $response->get_error_message(), array('status' => 502));
@@ -702,12 +687,7 @@ class OkoRest extends Base
 			return new \WP_REST_Response(array('options' => $cached), 200);
 		}
 
-		$response = \wp_remote_get(Merchants::api_url_for($merchant) . '/api/v1/delivery_location_options/', array(
-			'timeout' => 15,
-			'headers' => array(
-				'Authorization' => $merchant['api_key'],
-			),
-		));
+		$response = \oko_api_request($merchant, 'GET', '/api/v1/delivery_location_options/');
 
 		if (\is_wp_error($response)) {
 			return new \WP_Error('api_error', $response->get_error_message(), array('status' => 502));

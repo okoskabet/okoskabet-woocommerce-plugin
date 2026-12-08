@@ -132,6 +132,7 @@ add_action( 'plugins_loaded', static function () {
 
 $okoskabet_woocommerce_plugin_libraries = require O_PLUGIN_ROOT . 'vendor/autoload.php'; //phpcs:ignore
 
+require_once O_PLUGIN_ROOT . 'functions/client-headers.php';
 require_once O_PLUGIN_ROOT . 'functions/functions.php';
 require_once O_PLUGIN_ROOT . 'functions/web-sale-orders.php';
 require_once O_PLUGIN_ROOT . 'functions/catalogue.php';

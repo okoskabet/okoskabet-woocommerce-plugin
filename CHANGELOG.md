@@ -2,6 +2,14 @@
 
 All notable changes to the Økoskabet WooCommerce Plugin will be documented in this file.
 
+## Ikke udgivet
+
+= Pluginet fortæller Økoskabet sin version =
+
+Pluginet sender nu sin egen version og butikkens WordPress- og
+WooCommerce-version med hvert kald til Økoskabet, så Økoskabet kan se, hvilken
+pluginversion hver butik kører. Der sendes kun versionsnumre.
+
 ## 1.7.0 - 2026-12-08
 
 = Batches og abonnementer under »Ekstra funktioner« =

@@ -23,6 +23,7 @@
 define( 'O_TEXTDOMAIN', 'okoskabet-woocommerce-plugin' );
 define( 'O_NAME', 'Økoskabet' );
 define( 'ABSPATH', __DIR__ );
+define( 'O_VERSION', '9.8.7' );
 
 // ---------------------------------------------------------------------------
 // The shop's own state
@@ -78,6 +79,8 @@ function oko_test_reset(): void {
 	// checkout, where one has been typed. Tests about a basket with no address
 	// yet clear it themselves.
 	oko_test_set_postcode( '2791' );
+	$GLOBALS['oko_test_wp_version'] = '6.9';
+	$GLOBALS['oko_test_wc']->version = '';
 }
 
 /**
@@ -138,6 +141,9 @@ function current_user_can( $cap ) { return true; }
 function checked( $a, $b = true, $echo = true ) { return ''; }
 function admin_url( $path = '' ) { return 'https://example.test/wp-admin/' . ltrim( $path, '/' ); }
 function wp_create_nonce( $action ) { return 'nonce'; }
+
+/** What get_bloginfo('version') answers: `$GLOBALS['oko_test_wp_version']`, reset per test. */
+function get_bloginfo( $show = '', $filter = 'raw' ) { return $show === 'version' ? $GLOBALS['oko_test_wp_version'] : ''; }
 
 /** WordPress own date formatter, so headings format as they do live. */
 function wp_date( $format, $timestamp = null, $timezone = null ) {
@@ -338,6 +344,8 @@ class Oko_Test_Session {
 class Oko_Test_WooCommerce {
 	public $cart;
 	public $session;
+	/** @var string WooCommerce's version; empty, as if it could not say, unless a test sets one. */
+	public $version = '';
 }
 
 /** Just enough customer for the code that reads a postcode off one. */

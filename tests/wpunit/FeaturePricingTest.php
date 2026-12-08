@@ -4,8 +4,9 @@ use okoskabet_woocommerce_plugin\Integrations\Feature_Pricing;
 
 /**
  * The pricing panel's pure parts: how a back-office answer is normalised, and
- * how a price is written out for a merchant to read. The HTTP call itself is
- * covered by using the plugin against a real back office.
+ * how a price is written out for a merchant to read. What the HTTP call sends
+ * is ClientHeadersTest's; what the back office answers is covered by using the
+ * plugin against a real one.
  */
 class FeaturePricingTest extends \Codeception\TestCase\WPTestCase {
 
