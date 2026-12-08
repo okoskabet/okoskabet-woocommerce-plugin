@@ -2,7 +2,7 @@
 
 All notable changes to the Økoskabet WooCommerce Plugin will be documented in this file.
 
-## Ikke udgivet
+## 1.7.0 - 2026-12-08
 
 = Batches og abonnementer under »Ekstra funktioner« =
 
