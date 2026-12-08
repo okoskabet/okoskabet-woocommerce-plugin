@@ -17,19 +17,6 @@
 
 // phpcs:disable
 
-if ( ! defined( 'O_VERSION' ) ) {
-	define( 'O_VERSION', '9.8.7' );
-}
-
-/** @var string What get_bloginfo('version') answers here. */
-$GLOBALS['oko_test_wp_version'] = '6.9';
-
-if ( ! function_exists( 'get_bloginfo' ) ) {
-	function get_bloginfo( $show = '', $filter = 'raw' ) {
-		return $show === 'version' ? $GLOBALS['oko_test_wp_version'] : '';
-	}
-}
-
 require_once dirname( __DIR__, 2 ) . '/functions/client-headers.php';
 
 /**

@@ -3,6 +3,9 @@
 /**
  * What the shop runs, told to Økoskabet on every call.
  *
+ * In a file of its own so the standalone tests can load it without the rest
+ * of the plugin, and so see it in a shop with no WooCommerce at all.
+ *
  * @package okoskabet_woocommerce_plugin
  */
 
@@ -17,9 +20,6 @@
  * A version that cannot be told is left out rather than sent empty, so the
  * backend never has to tell "unknown" from "blank". Only version numbers go
  * out — nothing about the shop, its customers or its orders.
- *
- * In a file of its own so the standalone tests can load it without the rest
- * of the plugin, and so see it in a shop with no WooCommerce at all.
  *
  * @return array<string,string>
  */
