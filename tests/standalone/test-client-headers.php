@@ -23,15 +23,19 @@ require_once dirname( __DIR__, 2 ) . '/functions/client-headers.php';
  * Every place in the plugin's own PHP that makes an HTTP call itself.
  *
  * Read as tokens rather than with a pattern, so a call is told from a comment
- * or a string that names the function, and each is paired with the function
- * it is written in. Only the files git tracks: a working copy also holds other
- * worktrees, Finder's "vendor 2" and the like, none of which ship.
+ * or a string that names the function. Only the files git tracks: a working
+ * copy also holds other worktrees, Finder's "vendor 2" and the like, none of
+ * which ship.
  *
  * What it cannot see is a call made by name at run time
  * (`call_user_func('wp_remote_get', …)`) or through a URL handed to
  * `file_get_contents()`. Neither is how this plugin has ever talked to anyone.
  *
- * @return array<int,array{file:string,line:int,call:string,in:string}>
+ * Should the plugin one day call a service other than Økoskabet, that call
+ * must not go through `oko_api_request()` — it would carry the merchant's key.
+ * Make room for it in the test below, by file and with the reason.
+ *
+ * @return array<int,array{file:string,line:int,call:string}>
  */
 function oko_client_headers_raw_http_calls(): array {
 	$direct = array(
@@ -59,45 +63,13 @@ function oko_client_headers_raw_http_calls(): array {
 			}
 		) );
 
-		$depth   = 0;
-		$open    = array(); // [name, depth] of each named function we are inside.
-		$pending = null;    // A named function whose body has not opened yet.
-
 		foreach ( $tokens as $i => $token ) {
-			if ( ! is_array( $token ) ) {
-				if ( $token === '{' ) {
-					$depth++;
-					if ( $pending !== null ) {
-						$open[]  = array( $pending, $depth );
-						$pending = null;
-					}
-				} elseif ( $token === '}' ) {
-					if ( $open !== array() && end( $open )[1] === $depth ) {
-						array_pop( $open );
-					}
-					$depth--;
-				} elseif ( $token === ';' ) {
-					$pending = null; // An abstract or interface method: no body.
-				}
+			if ( ! is_array( $token ) || ! in_array( $token[0], array( T_STRING, T_NAME_FULLY_QUALIFIED, T_NAME_QUALIFIED, T_NAME_RELATIVE ), true ) ) {
 				continue;
 			}
-
-			if ( in_array( $token[0], array( T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES ), true ) ) {
-				$depth++; // `{$…}` in a string, closed by a plain `}`.
-				continue;
-			}
-
-			$previous = $tokens[ $i - 1 ] ?? null;
-			if ( $token[0] === T_STRING && is_array( $previous ) && $previous[0] === T_FUNCTION ) {
-				$pending = $token[1];
-				continue;
-			}
-
-			if ( ! in_array( $token[0], array( T_STRING, T_NAME_FULLY_QUALIFIED, T_NAME_QUALIFIED, T_NAME_RELATIVE ), true ) ) {
-				continue;
-			}
-			// The last part of the name, so `\\wp_remote_get`, `namespace\\wp_remote_get`
-			// and `WpOrg\\Requests\\Requests` are read as what they call.
+			// The last part of the name, so `\wp_remote_get`, `namespace\wp_remote_get`
+			// and `WpOrg\Requests\Requests` are read as what they call.
+			$previous    = $tokens[ $i - 1 ] ?? null;
 			$name        = strtolower( substr( (string) strrchr( '\\' . $token[1], '\\' ), 1 ) );
 			$next        = $tokens[ $i + 1 ] ?? null;
 			$is_a_call   = $next === '(' && in_array( $name, $direct, true )
@@ -110,7 +82,6 @@ function oko_client_headers_raw_http_calls(): array {
 					'file' => $relative,
 					'line' => $token[2],
 					'call' => $name,
-					'in'   => $open === array() ? '' : end( $open )[0],
 				);
 			}
 		}
@@ -122,17 +93,7 @@ function oko_client_headers_raw_http_calls(): array {
 describe( 'the versions a shop runs, told to Økoskabet' );
 
 it( 'tells all three versions when the shop knows them', function () {
-	$stand_in              = $GLOBALS['oko_test_wc'];
-	$GLOBALS['oko_test_wc'] = new class() {
-		/** @var string */
-		public $version = '10.3.5';
-	};
-
-	try {
-		$headers = oko_client_headers();
-	} finally {
-		$GLOBALS['oko_test_wc'] = $stand_in;
-	}
+	$GLOBALS['oko_test_wc']->version = '10.3.5';
 
 	assert_same(
 		array(
@@ -140,12 +101,13 @@ it( 'tells all three versions when the shop knows them', function () {
 			'X-Okoskabet-WordPress-Version'   => '6.9',
 			'X-Okoskabet-WooCommerce-Version' => '10.3.5',
 		),
-		$headers
+		oko_client_headers()
 	);
 } );
 
 it( 'leaves WooCommerce out when neither WC() nor WC_VERSION says its version', function () {
-	// The stand-in WC() has no version, and nothing here defines WC_VERSION.
+	// The stand-in WC() starts every test without a version, and nothing here
+	// defines WC_VERSION.
 	assert_false( defined( 'WC_VERSION' ), 'WC_VERSION is not defined here' );
 
 	assert_same(
@@ -166,16 +128,12 @@ it( 'leaves out a WordPress version that cannot be told rather than send it empt
 it( 'makes every HTTP call in the plugin through oko_api_request()', function () {
 	$calls = oko_client_headers_raw_http_calls();
 
-	$elsewhere = array_filter( $calls, static function ( array $call ): bool {
-		return ! ( $call['file'] === 'functions/functions.php' && $call['in'] === 'oko_api_request' );
-	} );
-	if ( $elsewhere !== array() ) {
-		fail( "call Økoskabet through oko_api_request(), which adds the key and oko_client_headers():\n         " . implode( "\n         ", array_map( static function ( array $call ): string {
-			return sprintf( '%s:%d %s() in %s', $call['file'], $call['line'], $call['call'], $call['in'] === '' ? 'the file itself' : $call['in'] . '()' );
-		}, $elsewhere ) ) );
+	// One call, and it is oko_api_request()'s: the only HTTP call in
+	// functions/functions.php. A second one anywhere fails here, and a scan
+	// that found nothing at all would fail too rather than pass unlooked.
+	if ( count( $calls ) !== 1 || $calls[0]['file'] !== 'functions/functions.php' || $calls[0]['call'] !== 'wp_remote_request' ) {
+		fail( "call Økoskabet through oko_api_request(), which adds the key and oko_client_headers(). HTTP calls found:\n         " . implode( "\n         ", array_map( static function ( array $call ): string {
+			return sprintf( '%s:%d %s()', $call['file'], $call['line'], $call['call'] );
+		}, $calls ) ) );
 	}
-
-	// And the scan finds the one it should: a scan that finds nothing at all
-	// would pass this test without having looked.
-	assert_same( 1, count( $calls ), 'calls found, all in oko_api_request()' );
 } );

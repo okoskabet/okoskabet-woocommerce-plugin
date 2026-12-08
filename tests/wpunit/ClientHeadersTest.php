@@ -17,6 +17,8 @@ use okoskabet_woocommerce_plugin\Rest\OkoRest;
  */
 class ClientHeadersTest extends \Codeception\TestCase\WPTestCase
 {
+	use ConfiguresMerchant;
+
 	/** @var array<int,array{url:string,headers:array<string,string>}> */
 	private $sent = array();
 
@@ -26,14 +28,7 @@ class ClientHeadersTest extends \Codeception\TestCase\WPTestCase
 		do_action('plugins_loaded');
 		$this->sent = array();
 
-		delete_option(Merchants::OPTION_KEY);
-		Merchants::purge_config_cache();
-		Merchants::save_config(array(
-			'default_merchant_id' => 'default',
-			'merchants'           => array(
-				'default' => array('id' => 'default', 'label' => 'D', 'api_key' => 'test-key', 'staging' => true),
-			),
-		));
+		$this->a_merchant_with_an_account();
 		delete_option(Feature_Pricing::CACHE_OPTION);
 		Feature_Pricing::purge();
 
@@ -46,9 +41,7 @@ class ClientHeadersTest extends \Codeception\TestCase\WPTestCase
 
 	public function tearDown(): void
 	{
-		remove_all_filters('pre_http_request');
-		delete_option(Merchants::OPTION_KEY);
-		Merchants::purge_config_cache();
+		$this->forget_the_merchant();
 		delete_option(Feature_Pricing::CACHE_OPTION);
 		Feature_Pricing::purge();
 		$_POST    = array();
@@ -61,9 +54,7 @@ class ClientHeadersTest extends \Codeception\TestCase\WPTestCase
 	{
 		oko_api_request(o_get_merchant('default'), 'GET', '/api/v1/shipments/87893');
 
-		$headers = $this->only_call('/api/v1/shipments/87893');
-		$this->assertSame('test-key', $headers['Authorization']);
-		$this->assertSame($this->expected(), array_intersect_key($headers, $this->expected()));
+		$this->assert_versions_sent($this->only_call('/api/v1/shipments/87893'));
 	}
 
 	/** The connection test on the accounts screen, the first call a new shop makes. */
@@ -137,23 +128,6 @@ class ClientHeadersTest extends \Codeception\TestCase\WPTestCase
 		}
 
 		$this->assertSame(WC_VERSION, $headers['X-Okoskabet-WooCommerce-Version'] ?? null);
-	}
-
-	/** A version WordPress will not tell is left out, not sent empty. */
-	public function test_a_version_that_cannot_be_told_is_left_out(): void
-	{
-		global $wp_version;
-		$version    = $wp_version;
-		$wp_version = '';
-
-		try {
-			$headers = oko_client_headers();
-		} finally {
-			$wp_version = $version;
-		}
-
-		$this->assertArrayNotHasKey('X-Okoskabet-WordPress-Version', $headers);
-		$this->assertSame(O_VERSION, $headers['X-Okoskabet-Plugin-Version'] ?? null);
 	}
 
 	/** `redirect_back()` exits; a test cannot. */

@@ -80,6 +80,7 @@ function oko_test_reset(): void {
 	// yet clear it themselves.
 	oko_test_set_postcode( '2791' );
 	$GLOBALS['oko_test_wp_version'] = '6.9';
+	$GLOBALS['oko_test_wc']->version = '';
 }
 
 /**
@@ -343,6 +344,8 @@ class Oko_Test_Session {
 class Oko_Test_WooCommerce {
 	public $cart;
 	public $session;
+	/** @var string WooCommerce's version; empty, as if it could not say, unless a test sets one. */
+	public $version = '';
 }
 
 /** Just enough customer for the code that reads a postcode off one. */
