@@ -49,6 +49,24 @@ class Settings_Page extends Base {
 	private static $box_style_printed = false;
 
 	/**
+	 * What each panel on the settings page puts in the address after a save,
+	 * to say so once. WordPress takes them out of the address again as the
+	 * page is shown (`wp_removable_query_args()`), so saving the main form or
+	 * reloading afterwards does not say it again.
+	 *
+	 * @var string[]
+	 */
+	const SAVED_FLAGS = array(
+		'oko_batches_saved',
+		'oko_subscriptions_saved',
+		'oko_merchants_saved',
+		'oko_merchants_deleted',
+		'oko_exc_saved',
+		'oko_split_saved',
+		'oko_fee_saved',
+	);
+
+	/**
 	 * Initialize the class.
 	 *
 	 * @return void|bool
@@ -77,6 +95,18 @@ class Settings_Page extends Base {
 		\add_action( 'okoskabet_after_settings_form', array( $this, 'render_subscriptions_box' ), 9 );
 		\add_action( 'admin_post_' . self::ACTION_SAVE_BATCHES, array( $this, 'handle_save_batches' ) );
 		\add_action( 'admin_post_' . self::ACTION_SAVE_SUBSCRIPTIONS, array( $this, 'handle_save_subscriptions' ) );
+
+		\add_filter( 'removable_query_args', array( $this, 'removable_saved_flags' ) );
+	}
+
+	/**
+	 * Adds the panels' "saved" flags to the ones WordPress takes out of the address.
+	 *
+	 * @param string[] $args The removable query args so far.
+	 * @return string[]
+	 */
+	public function removable_saved_flags( $args ) {
+		return \array_merge( (array) $args, self::SAVED_FLAGS );
 	}
 
 	/**
