@@ -297,12 +297,121 @@ class OrderWeightTest extends \Codeception\TestCase\WPTestCase
 		$this->assertNull($this->puts[0]['order_weight_g']);
 	}
 
-	/** A product weight of nothing or less counts as nothing, not as a subtraction. */
-	public function test_a_weight_below_nothing_counts_as_nothing(): void
+	/** A product weight of nothing or less is no weight, and leaves the order without one. */
+	public function test_a_weight_below_nothing_is_no_weight(): void
 	{
-		$order = $this->an_order('hey_okoskabet_shipping_home', array(array('2', 1), array('0', 1), array('-0.5', 1)));
+		foreach (array('0', '-0.5') as $weight) {
+			$order = $this->an_order('hey_okoskabet_shipping_home', array(array('2', 1), array($weight, 1)));
 
-		$this->assertSame(2000, oko_shipment_payload($order, $this->merchant())['order_weight_g']);
+			$this->assertArrayNotHasKey('order_weight_g', oko_shipment_payload($order, $this->merchant()), $weight);
+		}
+	}
+
+	/**
+	 * All or nothing: one product without a weight leaves the order without
+	 * one, or the weighed rest would go as the whole of it — a 500 g pack
+	 * beside an unweighed box of meat went as 500 g (11/12-2026).
+	 */
+	public function test_one_product_without_a_weight_sends_no_weight(): void
+	{
+		$order = $this->an_order('hey_okoskabet_shipping_home', array(array('0.5', 1), array('', 1)));
+
+		$this->assertArrayNotHasKey('order_weight_g', oko_shipment_payload($order, $this->merchant()));
+	}
+
+	/** A line refunded in full is no longer delivered, and needs no weight. */
+	public function test_a_refunded_line_without_a_weight_does_not_count(): void
+	{
+		$order = $this->an_order('hey_okoskabet_shipping_home', array(array('2', 1), array('', 1)));
+		$items = array_values($order->get_items('line_item'));
+
+		$refund = wc_create_refund(array(
+			'order_id'       => $order->get_id(),
+			'amount'         => 100,
+			'line_items'     => array($items[1]->get_id() => array('qty' => 1, 'refund_total' => 100)),
+			'refund_payment' => false,
+			'restock_items'  => false,
+		));
+		$this->assertNotWPError($refund);
+
+		$this->assertSame(2000, oko_shipment_payload(wc_get_order($order->get_id()), $this->merchant())['order_weight_g']);
+	}
+
+	/** A product that is not shipped weighs nothing and needs no weight. */
+	public function test_a_virtual_product_needs_no_weight(): void
+	{
+		$order = $this->an_order('hey_okoskabet_shipping_home', array(array('2', 1)));
+
+		$gift = new \WC_Product_Simple();
+		$gift->set_name('Gavekort');
+		$gift->set_regular_price('100');
+		$gift->set_virtual(true);
+		$gift->save();
+		$order->add_product($gift, 1);
+		$order->save();
+
+		$this->assertSame(2000, oko_shipment_payload(wc_get_order($order->get_id()), $this->merchant())['order_weight_g']);
+	}
+
+	/** A variation without a weight of its own has its parent's. */
+	public function test_a_variation_has_its_parents_weight(): void
+	{
+		$variation = $this->a_variation('1.5', '');
+		$order     = $this->an_order('hey_okoskabet_shipping_home', array());
+		$order->add_product($variation, 2);
+		$order->save();
+
+		$this->assertSame(3000, oko_shipment_payload(wc_get_order($order->get_id()), $this->merchant())['order_weight_g']);
+	}
+
+	/** An addition with a product without a weight leaves the delivery without one. */
+	public function test_an_addition_without_a_weight_leaves_the_delivery_without_one(): void
+	{
+		$parent   = $this->an_order('hey_okoskabet_shipping_home', array(array('2', 1)));
+		$addition = $this->an_order('hey_okoskabet_shipping_home', array(array('', 1)));
+
+		$this->assertNull(oko_weight_for($parent, array($addition)));
+		$this->assertNull(oko_weight_for($addition, array($parent)));
+	}
+
+	/** Without a full weight of its own the shop's filter may still answer. */
+	public function test_the_filter_is_given_0_and_may_answer_without_a_full_weight(): void
+	{
+		$order = $this->an_order('hey_okoskabet_shipping_home', array(array('2', 1), array('', 1)));
+		$given = array();
+		add_filter('oko_order_weight_g', static function ($grams) use (&$given) {
+			$given[] = $grams;
+
+			return 7000;
+		});
+
+		$this->assertSame(7000, oko_shipment_payload($order, $this->merchant())['order_weight_g']);
+		$this->assertSame(array(0), $given);
+	}
+
+	/**
+	 * The settings page names the products that keep orders from carrying a
+	 * weight: shipped products without one, a variable product by its
+	 * variations, at most five of them by name.
+	 */
+	public function test_the_products_without_a_weight_are_counted(): void
+	{
+		$before = oko_products_without_weight()['count'];
+
+		$this->a_product('Uden vægt', '', false);
+		$this->a_product('Med vægt', '2', false);
+		$this->a_product('Gavekort', '', true);
+		$this->a_variation('1.5', '');
+		$this->a_variation('', '');
+
+		$counted = oko_products_without_weight();
+
+		$this->assertSame($before + 2, $counted['count']);
+		$names = array_column($counted['examples'], 'name');
+		$this->assertContains('Uden vægt', $names);
+		$this->assertNotContains('Med vægt', $names);
+		$this->assertNotContains('Gavekort', $names);
+		$this->assertLessThanOrEqual(5, count($counted['examples']));
 	}
 
 	/**
@@ -347,14 +456,17 @@ class OrderWeightTest extends \Codeception\TestCase\WPTestCase
 		$this->assertSame(15000, oko_shipment_payload($order, $this->merchant())['order_weight_g']);
 	}
 
-	/** A product deleted after the order weighs nothing and breaks nothing. */
-	public function test_a_deleted_product_weighs_nothing(): void
+	/**
+	 * A product deleted after the order has no weight any more: the order goes
+	 * without one rather than without that product's, and nothing breaks.
+	 */
+	public function test_a_deleted_product_leaves_the_order_without_a_weight(): void
 	{
 		$order = $this->an_order('hey_okoskabet_shipping_home', array(array('2', 1), array('3', 1)));
 		$items = $order->get_items('line_item');
 		wp_delete_post(end($items)->get_product_id(), true);
 
-		$this->assertSame(2000, oko_shipment_payload(wc_get_order($order->get_id()), $this->merchant())['order_weight_g']);
+		$this->assertArrayNotHasKey('order_weight_g', oko_shipment_payload(wc_get_order($order->get_id()), $this->merchant()));
 	}
 
 	/** A move from the door to a shed sends the whole order, its weight included. */
@@ -483,6 +595,38 @@ class OrderWeightTest extends \Codeception\TestCase\WPTestCase
 	 *
 	 * @param array<int,array{0:string,1:int}> $products Weight in the shop's unit, quantity.
 	 */
+	private function a_product(string $name, string $weight, bool $virtual): \WC_Product_Simple
+	{
+		$product = new \WC_Product_Simple();
+		$product->set_name($name);
+		$product->set_regular_price('100');
+		$product->set_weight($weight);
+		$product->set_virtual($virtual);
+		$product->set_status('publish');
+		$product->save();
+
+		return $product;
+	}
+
+	/** A published variable product's one variation, with these weights. */
+	private function a_variation(string $parent_weight, string $own_weight): \WC_Product_Variation
+	{
+		$parent = new \WC_Product_Variable();
+		$parent->set_name('Variabel ' . wp_generate_password(6, false));
+		$parent->set_weight($parent_weight);
+		$parent->set_status('publish');
+		$parent->save();
+
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id($parent->get_id());
+		$variation->set_regular_price('100');
+		$variation->set_weight($own_weight);
+		$variation->set_status('publish');
+		$variation->save();
+
+		return wc_get_product($variation->get_id());
+	}
+
 	private function an_order(string $method, array $products): \WC_Order
 	{
 		$order = wc_create_order();

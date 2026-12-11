@@ -4661,13 +4661,19 @@ function oko_quantity_left(\WC_Order $order, $item): int
  * What an order's own goods weigh, in grams, as the catalogue gives it.
  *
  * Each product's weight times what is left of its line, converted from the
- * shop's weight unit by WooCommerce itself. A product with no weight counts
- * as nothing: the shop has not said, and a guess here would reach the carrier
- * as a fact.
+ * shop's weight unit by WooCommerce itself.
+ *
+ * All or nothing: null as soon as one line still to be delivered has a
+ * product with no weight, or no product at all any more. The rest of the
+ * order would otherwise go as the whole of it — a 5 kg box of meat beside a
+ * weighed 500 g pack went as 500 g — and Økoskabet cannot tell such a figure
+ * from a true one, so the carrier would plan by it. With no figure the
+ * carrier is told the boxes' own weight, as before the plugin sent any. A
+ * product that is not shipped (virtual) weighs nothing and needs no weight.
  *
  * @param \WC_Order $order
  */
-function oko_goods_weight_g(\WC_Order $order): float
+function oko_goods_weight_g(\WC_Order $order): ?float
 {
 	$grams = 0.0;
 
@@ -4677,8 +4683,16 @@ function oko_goods_weight_g(\WC_Order $order): float
 		}
 
 		$quantity = oko_quantity_left($order, $item);
-		$product  = $item->get_product();
-		if ($quantity < 1 || ! $product instanceof \WC_Product) {
+		if ($quantity < 1) {
+			continue;
+		}
+
+		$product = $item->get_product();
+		if (! $product instanceof \WC_Product) {
+			return null;
+		}
+
+		if (! $product->needs_shipping()) {
 			continue;
 		}
 
@@ -4690,15 +4704,79 @@ function oko_goods_weight_g(\WC_Order $order): float
 		// shop's "1,5" is "1.5" here, and the carrier is told what
 		// WooCommerce's own cart and shipping reckon with. A weight of
 		// nothing or less is not a weight.
-		$weight = $product->get_weight();
-		if (! is_numeric($weight) || (float) $weight <= 0) {
-			continue;
+		if (! oko_has_weight($product)) {
+			return null;
 		}
+
+		$weight = $product->get_weight();
 
 		$grams += (float) wc_get_weight((float) $weight, 'g') * $quantity;
 	}
 
 	return $grams;
+}
+
+/**
+ * Whether WooCommerce holds a weight for the product: a number above nothing,
+ * its parent's for a variation without one of its own (get_weight() answers
+ * the parent's). Asked for an order's goods and for the settings page's count
+ * of products without one alike, so the two agree on what a weight is.
+ *
+ * @param \WC_Product $product
+ */
+function oko_has_weight(\WC_Product $product): bool
+{
+	$weight = $product->get_weight();
+
+	return is_numeric($weight) && (float) $weight > 0;
+}
+
+/**
+ * The shop's products that are shipped and have no weight, which keep every
+ * order they are on from carrying its weight to Økoskabet (oko_goods_weight_g()).
+ * Published products only; a variable product is counted by its variations,
+ * since a customer buys those, and a variation answers its parent's weight
+ * when it has none of its own.
+ *
+ * @return array{count:int, examples:array<int,array{name:string, edit:string}>} At most five examples.
+ */
+function oko_products_without_weight(): array
+{
+	$count    = 0;
+	$examples = array();
+
+	$ids = wc_get_products(
+		array(
+			'status' => 'publish',
+			'limit'  => -1,
+			'type'   => array('simple', 'variable'),
+			'return' => 'ids',
+		)
+	);
+
+	foreach ($ids as $id) {
+		$product = wc_get_product($id);
+		if (! $product instanceof \WC_Product) {
+			continue;
+		}
+
+		$sold = $product->is_type('variable') ? array_filter(array_map('wc_get_product', $product->get_children())) : array($product);
+		foreach ($sold as $item) {
+			if (! $item instanceof \WC_Product || ! $item->needs_shipping() || oko_has_weight($item)) {
+				continue;
+			}
+
+			++$count;
+			if (count($examples) < 5) {
+				$examples[] = array(
+					'name' => $item->get_name(),
+					'edit' => (string) get_edit_post_link($product->get_id(), 'raw'),
+				);
+			}
+		}
+	}
+
+	return array('count' => $count, 'examples' => $examples);
 }
 
 /**
@@ -4720,10 +4798,13 @@ function oko_goods_weight_g(\WC_Order $order): float
  */
 function oko_weight_for(\WC_Order $parent, array $additions): ?int
 {
+	// All or nothing over the delivery too: one order in it without a full
+	// weight leaves the whole without one; see oko_goods_weight_g().
 	$grams = oko_goods_weight_g($parent);
 	foreach ($additions as $addition) {
-		if ($addition instanceof \WC_Order) {
-			$grams += oko_goods_weight_g($addition);
+		if ($grams !== null && $addition instanceof \WC_Order) {
+			$more  = oko_goods_weight_g($addition);
+			$grams = $more === null ? null : $grams + $more;
 		}
 	}
 
@@ -4739,7 +4820,7 @@ function oko_weight_for(\WC_Order $parent, array $additions): ?int
 	 * order Økoskabet already has, clears the one it holds with the next
 	 * change, since the order no longer says what that one was.
 	 *
-	 * @param int                  $grams     The plugin's figure, 0 when no product has a weight or it is past a tonne.
+	 * @param int                  $grams     The plugin's figure, 0 when a product on it has no weight, when none has, or when it is past a tonne.
 	 * @param \WC_Order            $parent    The order the delivery is booked under.
 	 * @param array<int,\WC_Order> $additions The additions riding along with it.
 	 */
