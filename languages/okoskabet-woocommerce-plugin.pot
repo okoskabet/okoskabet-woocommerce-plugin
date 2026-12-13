@@ -2586,7 +2586,7 @@ msgstr ""
 msgid "Location source"
 msgstr ""
 
-msgid "That order can no longer take anything more. Choose another shipping method."
+msgid "That order can no longer take anything more, so these goods are not added to its delivery automatically."
 msgstr ""
 
 msgid "We cannot find that order number on your email address. Correct the number, or choose another shipping method."

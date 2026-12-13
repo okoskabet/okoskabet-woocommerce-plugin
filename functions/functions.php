@@ -2263,6 +2263,12 @@ function oko_addon_say_if_it_is_too_late(): void
 	// say what is missing before the customer presses the button — no
 	// number included.
 	$message = oko_addon_own_method_refused();
+	if ($message === null && $answer['reason'] === 'too_late' && oko_checkout_chose_addon_shipping()) {
+		// Goes through on the shop's method, as it did before 1.7.0, but the
+		// goods do not ride along: say so, rather than let the customer think
+		// they will turn up in the earlier box.
+		$message = __('That order can no longer take anything more, so these goods are not added to its delivery automatically.', O_TEXTDOMAIN);
+	}
 	if ($message === null) {
 		if ($answer['reason'] === '') {
 			return;
@@ -2297,7 +2303,15 @@ function oko_addon_own_method_refused(): ?string
 
 	$answer = oko_addon_in_checkout();
 
-	return $answer['order'] === null ? oko_addon_own_method_refusal($answer['reason']) : null;
+	// An order that exists but can no longer take more is not refused: it goes
+	// through on the shop's method and is not put on the delivery, as before
+	// 1.7.0. Refusing it stopped Gaardmester's customers from ordering at all
+	// once the earlier order was past the cutoff (13 December 2026).
+	if ($answer['order'] !== null || $answer['reason'] === 'too_late') {
+		return null;
+	}
+
+	return oko_addon_own_method_refusal($answer['reason']);
 }
 
 /**
@@ -2305,17 +2319,16 @@ function oko_addon_own_method_refused(): ?string
  *
  * That method costs the shop's price for an add-on — Gaardmester's is 0 kr. —
  * because the goods go in a box already paid for. Without an earlier order
- * that can still take them, it was free freight for an order nobody delivers:
- * Gaardmester's order 92264 of 3 December 2026 came through that way with no
- * number at all.
+ * of the customer's with a delivery of ours, it was free freight for an order
+ * nobody delivers: Gaardmester's order 92264 of 3 December 2026 came through
+ * that way with no number at all. A real order that is past its cutoff is
+ * not a refusal; see oko_addon_own_method_refused().
  *
  * @param string $reason As oko_addon_parent_order() gives it.
  */
 function oko_addon_own_method_refusal(string $reason): string
 {
 	switch ($reason) {
-		case 'too_late':
-			return __('That order can no longer take anything more. Choose another shipping method.', O_TEXTDOMAIN);
 		case 'unknown':
 			return __('We cannot find that order number on your email address. Correct the number, or choose another shipping method.', O_TEXTDOMAIN);
 		case 'not_a_delivery':

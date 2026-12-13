@@ -1834,8 +1834,8 @@ msgstr "TILLÆG: ordre %s er refunderet. Dens varer er taget af listen."
 msgid "That order can no longer take anything more. This is ordered on its own, with its own delivery."
 msgstr "Den ordre kan ikke tage imod mere. Dette bestilles for sig, med sin egen levering."
 
-msgid "That order can no longer take anything more. Choose another shipping method."
-msgstr "Den ordre kan ikke tage imod mere. Vælg en anden fragtmetode."
+msgid "That order can no longer take anything more, so these goods are not added to its delivery automatically."
+msgstr "Den ordre kan ikke tage imod mere, så varerne kommer ikke automatisk med på dens levering."
 
 msgid "We cannot find that order number on your email address. Correct the number, or choose another shipping method."
 msgstr "Vi kan ikke finde det ordrenummer på din mailadresse. Ret nummeret, eller vælg en anden fragtmetode."

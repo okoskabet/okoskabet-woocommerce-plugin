@@ -18,6 +18,11 @@ use okoskabet_woocommerce_plugin\Integrations\Merchants;
  * checkout: the method is the shop's price for riding along (0 kr. at
  * Gaardmester), and without an order to ride along with it was free freight
  * for an order nobody delivers — Gaardmester's 92264 of 3 December 2026.
+ *
+ * Except an order of the customer's that is past its cutoff. That goes
+ * through on the shop's method and is not put on the delivery, as before
+ * 1.7.0; refusing it stopped Gaardmester's customers from ordering at all
+ * (13 December 2026).
  */
 class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCase
 {
@@ -146,20 +151,21 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	 */
 	public function test_the_ticked_method_without_a_number_that_counts_is_refused(string $case, string $said): void
 	{
-		$parent = $this->a_booked_order($case === 'too late' ? '-1 day' : '+5 days');
+		$parent = $this->a_booked_order('+5 days');
 		$number = array(
 			'no number'      => '',
 			'unknown number' => '70000001',
-			'too late'       => (string) $parent->get_order_number(),
+			'wrong email'    => (string) $parent->get_order_number(),
 		)[$case];
+		$email  = $case === 'wrong email' ? 'en-anden@example.com' : 'kunde@example.com';
 		$this->assertSame(
-			array('no number' => '', 'unknown number' => 'unknown', 'too late' => 'too_late')[$case],
-			oko_addon_parent_order($number, 'kunde@example.com')['reason'],
+			array('no number' => '', 'unknown number' => 'unknown', 'wrong email' => 'unknown')[$case],
+			oko_addon_parent_order($number, $email)['reason'],
 			'Refused for the reason this case is about.'
 		);
 		$orders_before = count(wc_get_orders(array('limit' => -1, 'return' => 'ids')));
 
-		$reply = $this->checkout_reply($this->addon_pickup, $number);
+		$reply = $this->checkout_reply($this->addon_pickup, $number, null, $email);
 
 		$this->assert_refused($reply, $said);
 		$this->assertCount($orders_before, wc_get_orders(array('limit' => -1, 'return' => 'ids')), 'No order made.');
@@ -173,8 +179,29 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		return array(
 			'no number'      => array('no number', self::ASK_FOR_THE_NUMBER),
 			'unknown number' => array('unknown number', 'We cannot find that order number on your email address. Correct the number, or choose another shipping method.'),
-			'too late'       => array('too late', 'That order can no longer take anything more. Choose another shipping method.'),
+			'wrong email'    => array('wrong email', 'We cannot find that order number on your email address. Correct the number, or choose another shipping method.'),
 		);
+	}
+
+	/**
+	 * The ticked method and the customer's own order, but past its cutoff: the
+	 * checkout goes through on the shop's method, as before 1.7.0. Nothing is
+	 * put on the earlier delivery and nothing is booked on its own — no
+	 * delivery date of ours, so no shipment without one either. The shop
+	 * handles it as the order it is.
+	 */
+	public function test_the_ticked_method_on_an_order_too_late_goes_through_on_its_own(): void
+	{
+		$parent = $this->a_booked_order('-1 day');
+		$number = (string) $parent->get_order_number();
+		$this->assertSame('too_late', oko_addon_parent_order($number, 'kunde@example.com')['reason']);
+
+		$order = $this->checkout_posting($this->addon_pickup, $number);
+
+		$this->assert_the_shops_own($order, $parent);
+		$order = wc_get_order($order->get_id());
+		$this->assertSame('processing', $order->get_status(), 'Not held for the shop: it never rode along.');
+		$this->assertSame('', (string) $order->get_meta(OKO_ADDITION_HELD_META, true));
 	}
 
 	/**
@@ -311,10 +338,19 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 			),
 			'too late'       => array(
 				'too late',
-				'That order can no longer take anything more. Choose another shipping method.',
+				'That order can no longer take anything more, so these goods are not added to its delivery automatically.',
 				'That order can no longer take anything more. This is ordered on its own, with its own delivery.',
 			),
 		);
+	}
+
+	/** Past the cutoff on the ticked method the checkout no longer tells the customer to choose another method. */
+	public function test_on_the_ticked_method_too_late_is_not_told_to_choose_another(): void
+	{
+		$notice = $this->notice_for($this->addon_pickup, 'too late');
+
+		$this->assertStringNotContainsString(esc_html(__('Choose another shipping method.', O_TEXTDOMAIN)), $notice);
+		$this->assertStringNotContainsString('choose another shipping method', $notice);
 	}
 
 	/** On the ticked method with no number yet, the checkout says what the method is for. */
@@ -403,7 +439,7 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	}
 
 	/** Post a checkout with one of the local pickups chosen, and return what it answered. */
-	private function checkout_reply(int $instance_id, string $number, ?string $rate_id = null): string
+	private function checkout_reply(int $instance_id, string $number, ?string $rate_id = null, string $email = 'kunde@example.com'): string
 	{
 		$this->a_basket();
 		$rate_id = $rate_id ?? 'local_pickup:' . $instance_id;
@@ -417,7 +453,7 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 			'billing_postcode'   => '8000',
 			'billing_country'    => 'DK',
 			'billing_phone'      => '12345678',
-			'billing_email'      => 'kunde@example.com',
+			'billing_email'      => $email,
 			'billing_order_id'   => $number,
 			'shipping_method'    => array($rate_id),
 			'payment_method'     => 'bacs',
