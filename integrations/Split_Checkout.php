@@ -1729,7 +1729,7 @@ class Split_Checkout extends Base {
 			var TXT_WORKING    = <?php echo wp_json_encode( __( 'Working…', O_TEXTDOMAIN ) ); ?>;
 			<?php
 			/* translators: %s: the shop's name. */
-			$oko_did_not_work = sprintf( __( 'That did not work. Try again, or contact %s.', O_TEXTDOMAIN ), oko_shop_name( oko_resolve_checkout_merchant()['merchant'] ) );
+			$oko_did_not_work = sprintf( __( 'That did not work. Try again, or contact %s.', O_TEXTDOMAIN ), oko_shop_name() );
 			?>
 			var TXT_ERR_START  = <?php echo wp_json_encode( $oko_did_not_work ); ?>;
 			var TXT_ERR_REDUCE = <?php echo wp_json_encode( $oko_did_not_work ); ?>;
@@ -1944,7 +1944,7 @@ class Split_Checkout extends Base {
 			}
 		}
 		$stuck = self::format_name_list( array_values( array_unique( $stuck ) ) );
-		$shop  = oko_shop_name( oko_resolve_checkout_merchant()['merchant'] );
+		$shop  = oko_shop_name();
 
 		echo '<style>form.checkout.woocommerce-checkout { display: none !important; }</style>';
 		echo '<div class="oko-split-banner" style="background:#fff5f5;border:1px solid #f0c0c0;border-left:4px solid #c44;padding:20px;margin:0 0 24px;border-radius:4px;">';

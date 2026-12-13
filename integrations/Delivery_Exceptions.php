@@ -1595,7 +1595,7 @@ class Delivery_Exceptions extends Base {
 				. ' ' . sprintf(
 					/* translators: %s: the shop's name. */
 					__( 'Contact %s if you need help.', O_TEXTDOMAIN ),
-					oko_shop_name( oko_resolve_checkout_merchant()['merchant'] )
+					oko_shop_name()
 				);
 		}
 

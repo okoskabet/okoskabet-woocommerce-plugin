@@ -510,9 +510,8 @@ function oko_enqueue_checkout_runtime(): bool
 
 	// Strings shown to the user are localised via PHP and injected as a
 	// JSON object on window so translations work in the .po/.mo file.
-	// The shop the basket is with, by name: the customer writes to it, not
-	// to Økoskabet.
-	$shop = oko_shop_name(oko_resolve_checkout_merchant()['merchant']);
+	// The shop by name: the customer writes to it, not to Økoskabet.
+	$shop = oko_shop_name();
 
 	$overlay_strings = wp_json_encode(array(
 		/* translators: %s: the shop's name. */
@@ -2305,7 +2304,7 @@ function oko_addon_say_if_it_is_too_late(): void
 			? sprintf(
 				/* translators: %s: the shop's name. */
 				__('Order number and email address do not match, so this is ordered on its own, with its own delivery and freight. Contact %s if it should go with another order.', O_TEXTDOMAIN),
-				oko_shop_name(oko_resolve_checkout_merchant()['merchant'])
+				oko_shop_name()
 			)
 			: oko_addon_why($answer) . ' ' . __('This is ordered on its own, with its own delivery and freight.', O_TEXTDOMAIN);
 	}
@@ -2362,14 +2361,14 @@ function oko_addon_own_method_refusal(array $answer): string
 			return sprintf(
 				/* translators: %s: the shop's name. */
 				__('Order number and email address do not match. Check both, or contact %s.', O_TEXTDOMAIN),
-				oko_shop_name(oko_resolve_checkout_merchant()['merchant'])
+				oko_shop_name()
 			);
 		case 'not_a_delivery':
 			return sprintf(
 				/* translators: 1: the earlier order's number, 2: the shop's name. */
 				__('Order %1$s is not delivered by us, so nothing can be added to it here. Choose another shipping method, or contact %2$s.', O_TEXTDOMAIN),
 				oko_addon_found_number($answer),
-				oko_addon_found_shop($answer)
+				oko_shop_name()
 			);
 		default:
 			return __('This shipping method is for adding to an order you have already placed. Write the order number in the field for it, or choose another shipping method.', O_TEXTDOMAIN);
@@ -2421,7 +2420,7 @@ function oko_addon_why(array $answer): string
  */
 function oko_addon_goes_through_message(array $answer): string
 {
-	$shop = oko_addon_found_shop($answer);
+	$shop = oko_shop_name();
 
 	if ($answer['reason'] === 'cancelled') {
 		return sprintf(
@@ -2451,16 +2450,6 @@ function oko_addon_goes_through_message(array $answer): string
 function oko_addon_found_number(array $answer): string
 {
 	return $answer['found'] instanceof \WC_Order ? (string) $answer['found']->get_order_number() : '';
-}
-
-/** The shop the customer's earlier order is with, by name. */
-function oko_addon_found_shop(array $answer): string
-{
-	return oko_shop_name(
-		$answer['found'] instanceof \WC_Order
-			? oko_merchant_for_order($answer['found'])
-			: oko_resolve_checkout_merchant()['merchant']
-	);
 }
 
 /** A deadline as the customer reads it: weekday, day/month and the time. */
@@ -2494,21 +2483,15 @@ function oko_addon_how_far(string $status): string
 }
 
 /**
- * The shop's name as the customer should see it in the checkout: the name the
- * merchant has in Økoskabet's backoffice (Marc, 13 December 2026), from
- * `name` in its `/configuration`. Until Økoskabet sends one — or when it cannot
- * be asked — the site's own title, which is the name WooCommerce's mails sign
- * with; failing that, "the shop".
- *
- * @param array<string,mixed>|null $merchant The merchant record the order or basket is with.
+ * The shop's name as the customer should see it in the checkout: what the shop
+ * is called in WordPress, the name WooCommerce's own mails sign with (Marc,
+ * 13 December 2026: "det som butikken hedder i woocommerce"); without one,
+ * "the shop". Økoskabet does not send the name it has for the merchant, so it
+ * is not asked.
  */
-function oko_shop_name(?array $merchant = null): string
+function oko_shop_name(): string
 {
-	$merchant = $merchant ?? o_get_merchant();
-	$name     = trim((string) (oko_merchant_configuration((string) ($merchant['id'] ?? ''))['name'] ?? ''));
-	if ($name === '') {
-		$name = trim(wp_specialchars_decode((string) get_bloginfo('name'), ENT_QUOTES));
-	}
+	$name = trim(wp_specialchars_decode((string) get_bloginfo('name'), ENT_QUOTES));
 
 	return $name !== '' ? $name : __('the shop', O_TEXTDOMAIN);
 }

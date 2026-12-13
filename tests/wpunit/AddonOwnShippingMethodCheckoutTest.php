@@ -29,8 +29,8 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	/** What the ticked method is refused with when no number is written. */
 	private const ASK_FOR_THE_NUMBER = 'This shipping method is for adding to an order you have already placed. Write the order number in the field for it, or choose another shipping method.';
 
-	/** The shop's name as Økoskabet's backoffice has it, in `/configuration`. */
-	private const SHOP = 'Gaardmester fra backoffice';
+	/** The shop's name: what the site is called in WordPress. */
+	private const SHOP = 'Gaardmester & Co';
 
 	/** @var int What Økoskabet answers a shipment lookup with. */
 	private $shipment_code = 200;
@@ -62,7 +62,8 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 				'default' => array('id' => 'default', 'label' => 'A', 'api_key' => 'key-a', 'staging' => true),
 			),
 		));
-		$this->configure(array('name' => self::SHOP));
+		$this->configure();
+		update_option('blogname', self::SHOP);
 
 		// Økoskabet has every shipment and takes every write; nothing leaves the test.
 		add_filter('pre_http_request', function ($preempt, $args, $url) {
@@ -304,17 +305,18 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		$this->assertStringContainsString(esc_html(self::SHOP) . ', hvis de skal med.', $notice);
 	}
 
-	/** Without a name from Økoskabet the shop is called what the site is called. */
-	public function test_without_a_name_from_okoskabet_the_site_title_is_used(): void
+	/**
+	 * The shop is what the site is called in WordPress, whatever Økoskabet's
+	 * configuration says, and "the shop" when the site has no name.
+	 */
+	public function test_the_shop_is_called_what_the_site_is_called(): void
 	{
-		$this->configure(array());
-		update_option('blogname', 'Sidetitlen');
+		$this->configure(array('name' => 'Navnet hos Økoskabet'));
+		$this->assertSame(self::SHOP, oko_shop_name(), 'Read as written, not HTML-escaped.');
 
-		$this->assertSame('Sidetitlen', oko_shop_name(o_get_merchant()));
-		$this->assertStringContainsString('Sidetitlen', self::no_match('Sidetitlen'));
-
-		$this->configure(array('name' => self::SHOP));
-		$this->assertSame(self::SHOP, oko_shop_name(o_get_merchant()));
+		update_option('blogname', '');
+		$this->assertSame(__('the shop', O_TEXTDOMAIN), oko_shop_name());
+		$this->assertStringContainsString(__('the shop', O_TEXTDOMAIN), self::no_match(oko_shop_name()));
 	}
 
 	/**
@@ -516,7 +518,7 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	// --- Helpers ------------------------------------------------------------
 
 	/** Økoskabet's `/configuration` for the merchant: the cutoff, and what else is given. */
-	private function configure(array $more): void
+	private function configure(array $more = array()): void
 	{
 		Merchants::purge_config_cache();
 		set_transient(o_configuration_transient_key('default'), array_merge(array(

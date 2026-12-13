@@ -459,7 +459,7 @@ function oko_engine_validate_add_to_cart($passed, $product_id)
 			__('This product cannot be bought as a subscription with that rhythm.', O_TEXTDOMAIN) . ' ' . sprintf(
 				/* translators: %s: the shop's name. */
 				__('Contact %s if you think it should be.', O_TEXTDOMAIN),
-				oko_shop_name(oko_engine_product_merchant((int) $product_id))
+				oko_shop_name()
 			),
 			'error'
 		);
@@ -642,7 +642,7 @@ function oko_engine_check_cart_rhythms(): void
 			) . ' ' . sprintf(
 				/* translators: %s: the shop's name. */
 				__('Contact %s for other options.', O_TEXTDOMAIN),
-				oko_shop_name(oko_engine_cart_merchant())
+				oko_shop_name()
 			), 'error');
 		}
 	}
@@ -1487,7 +1487,7 @@ function oko_engine_account_action(int $user_id, int $id, array $posted): void
 			: sprintf(
 				/* translators: %s: the shop's name. */
 				__('That did not work. Try again, or contact %s.', O_TEXTDOMAIN),
-				oko_shop_name($merchant)
+				oko_shop_name()
 			),
 		$error === '' ? 'success' : 'error'
 	);
