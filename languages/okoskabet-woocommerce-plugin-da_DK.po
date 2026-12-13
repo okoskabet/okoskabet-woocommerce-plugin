@@ -2391,3 +2391,15 @@ msgstr "%s ved afhentning i butikken"
 #, php-format
 msgid "Freight on each delivery: %s."
 msgstr "Fragt pr. levering: %s."
+
+#: backend/views/settings.php
+msgid "Product weights"
+msgstr "Varevægte"
+
+#: backend/views/settings.php
+#. translators: %d: how many products that are shipped have no weight
+#, php-format
+msgid "%d product that is shipped has no weight. An order with it on is sent to Økoskabet without a weight, and the carrier gets the boxes' standard weight instead."
+msgid_plural "%d products that are shipped have no weight. An order with one of them on is sent to Økoskabet without a weight, and the carrier gets the boxes' standard weight instead."
+msgstr[0] "%d vare, der sendes, har ingen vægt. En ordre med den sendes til Økoskabet uden vægt, og fragtfirmaet får kassernes standardvægt i stedet."
+msgstr[1] "%d varer, der sendes, har ingen vægt. En ordre med en af dem sendes til Økoskabet uden vægt, og fragtfirmaet får kassernes standardvægt i stedet."

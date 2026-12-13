@@ -3050,3 +3050,15 @@ msgstr ""
 #, php-format
 msgid "Freight on each delivery: %s."
 msgstr ""
+
+#: backend/views/settings.php
+msgid "Product weights"
+msgstr ""
+
+#: backend/views/settings.php
+#. translators: %d: how many products that are shipped have no weight
+#, php-format
+msgid "%d product that is shipped has no weight. An order with it on is sent to Økoskabet without a weight, and the carrier gets the boxes' standard weight instead."
+msgid_plural "%d products that are shipped have no weight. An order with one of them on is sent to Økoskabet without a weight, and the carrier gets the boxes' standard weight instead."
+msgstr[0] ""
+msgstr[1] ""
