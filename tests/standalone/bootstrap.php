@@ -240,6 +240,16 @@ function o_get_merchant( ?string $id = null ) {
 	);
 }
 
+/** The merchant the basket is with; there is only the one here. */
+function oko_resolve_checkout_merchant(): array {
+	return array( 'merchant' => o_get_merchant() );
+}
+
+/** The shop's name, as the checkout's texts give it. */
+function oko_shop_name( ?array $merchant = null ): string {
+	return 'Testbutikken';
+}
+
 /** Set the shop's normal number of delivery days ahead. */
 function oko_test_set_merchant_days( int $days ): void {
 	$GLOBALS['oko_test_settings']['_maximum_days_in_future'] = $days;

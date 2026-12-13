@@ -510,8 +510,13 @@ function oko_enqueue_checkout_runtime(): bool
 
 	// Strings shown to the user are localised via PHP and injected as a
 	// JSON object on window so translations work in the .po/.mo file.
+	// The shop the basket is with, by name: the customer writes to it, not
+	// to Økoskabet.
+	$shop = oko_shop_name(oko_resolve_checkout_merchant()['merchant']);
+
 	$overlay_strings = wp_json_encode(array(
-		'helpText' => __('You can remove one or more of the marked items from your cart to get more delivery options, or contact us for help.', O_TEXTDOMAIN),
+		/* translators: %s: the shop's name. */
+		'helpText' => sprintf(__('You can remove one or more of the marked items from your cart to get more delivery options, or contact %s for help.', O_TEXTDOMAIN), $shop),
 		// The placeholder text below MUST match what Svelte renders so we
 		// can find and replace it. Don't translate it without also rebuilding
 		// the Svelte bundle to emit the same translated text.
@@ -523,7 +528,8 @@ function oko_enqueue_checkout_runtime(): bool
 		// genuinely returned no dates. We can't recover automatically;
 		// the right action is for the customer to reach the shop owner.
 		'noDatesHeading' => __('No delivery dates available right now', O_TEXTDOMAIN),
-		'noDatesBody'    => __('We can\'t find a delivery date for the products in your cart at this time. Please contact the shop so we can help you complete the order — sometimes it\'s a temporary configuration issue we can resolve quickly.', O_TEXTDOMAIN),
+		/* translators: %s: the shop's name. */
+		'noDatesBody'    => sprintf(__('We cannot find a delivery day for the products in your cart. Contact %s, and they will help you with the order.', O_TEXTDOMAIN), $shop),
 	), JSON_HEX_TAG | JSON_HEX_AMP);
 
 	// Enqueue the external checkout-helpers.js file. Both the overlay
@@ -548,8 +554,10 @@ function oko_enqueue_checkout_runtime(): bool
 		'place'    => __('Pickup location', O_TEXTDOMAIN),
 		'date'     => __('Pickup date', O_TEXTDOMAIN),
 		'choose'   => __('— choose —', O_TEXTDOMAIN),
-		'noPlaces' => __('No pickup locations have been set up. Please contact the shop.', O_TEXTDOMAIN),
-		'noDates'  => __('No pickup dates are available right now. Please contact the shop.', O_TEXTDOMAIN),
+		/* translators: %s: the shop's name. */
+		'noPlaces' => sprintf(__('There are no pickup locations to choose right now. Contact %s.', O_TEXTDOMAIN), $shop),
+		/* translators: %s: the shop's name. */
+		'noDates'  => sprintf(__('There are no free pickup days right now. Contact %s.', O_TEXTDOMAIN), $shop),
 	), JSON_HEX_TAG | JSON_HEX_AMP);
 
 	wp_add_inline_script(
@@ -2107,7 +2115,7 @@ function oko_addon_email_in_checkout(): string
 function oko_addon_parent_order(string $number, string $email): array
 {
 	$refused = static function (string $reason): array {
-		return array('order' => null, 'reason' => $reason);
+		return array('order' => null, 'reason' => $reason, 'found' => null, 'cutoff' => null, 'status' => '');
 	};
 
 	$number = trim($number);
@@ -2132,19 +2140,36 @@ function oko_addon_parent_order(string $number, string $email): array
 		return $refused('unknown');
 	}
 
+	// From here the order is the customer's own, so the checkout may say why
+	// it cannot be added to: the number it prints, and the shop it is with.
+	$found = static function (string $reason, ?\DateTimeImmutable $cutoff = null, string $status = '') use ($order): array {
+		return array('order' => null, 'reason' => $reason, 'found' => $order, 'cutoff' => $cutoff, 'status' => $status);
+	};
+
 	// It has to be an Økoskabet delivery to ride along with.
 	$delivery_date = (string) $order->get_meta('_billing_okoskabet_delivery_date', true);
 	if ($delivery_date === '') {
-		return $refused('not_a_delivery');
+		return $found('not_a_delivery');
 	}
 
 	// And the merchant must not have sent it yet.
-	if (! oko_order_can_still_take_more($order, $delivery_date)) {
-		return $refused('too_late');
+	$why = oko_why_order_cannot_take_more($order, $delivery_date);
+	if ($why['reason'] !== '') {
+		return $found($why['reason'], $why['cutoff'], $why['status']);
 	}
 
-	return array('order' => $order, 'reason' => '');
+	return array('order' => $order, 'reason' => '', 'found' => $order, 'cutoff' => null, 'status' => '');
 }
+
+/**
+ * The reasons an earlier order of the customer's cannot be added to that still
+ * let the checkout go through on the shop's own add-on method, as before
+ * 1.7.0: the order is real, it is only too late for it. Refusing them stopped
+ * Gaardmester's customers from ordering at all once the earlier order was past
+ * the cutoff (13 December 2026), and "we could not ask" is not the customer's
+ * doing either.
+ */
+const OKO_ADDON_GOES_THROUGH = array('cutoff', 'sent', 'cancelled', 'not_at_okoskabet', 'unreachable');
 
 /**
  * The order this checkout would be added to, worked out once per request.
@@ -2263,24 +2288,26 @@ function oko_addon_say_if_it_is_too_late(): void
 	// say what is missing before the customer presses the button — no
 	// number included.
 	$message = oko_addon_own_method_refused();
-	if ($message === null && $answer['reason'] === 'too_late' && oko_checkout_chose_addon_shipping()) {
+	if ($message === null && in_array($answer['reason'], OKO_ADDON_GOES_THROUGH, true) && oko_checkout_chose_addon_shipping()) {
 		// Goes through on the shop's method, as it did before 1.7.0, but the
-		// goods do not ride along: say so, rather than let the customer think
+		// goods do not ride along: say why, rather than let the customer think
 		// they will turn up in the earlier box.
-		$message = __('That order can no longer take anything more, so these goods are not added to its delivery automatically.', O_TEXTDOMAIN);
+		$message = oko_addon_goes_through_message($answer);
 	}
 	if ($message === null) {
 		if ($answer['reason'] === '') {
 			return;
 		}
 
-		// "Already sent" is not always true — the order may be cancelled, or
-		// past the day's cutoff — and a shop should not tell a customer
-		// something that is not so. What they need is the same either way: it
-		// cannot take more.
-		$message = $answer['reason'] === 'too_late'
-			? __('That order can no longer take anything more. This is ordered on its own, with its own delivery.', O_TEXTDOMAIN)
-			: __('We cannot find that order number on your email address. This is ordered on its own, with its own delivery.', O_TEXTDOMAIN);
+		// On any other method the order goes on its own whatever the number
+		// says: say why it does not ride along, and that it pays its own way.
+		$message = $answer['reason'] === 'unknown'
+			? sprintf(
+				/* translators: %s: the shop's name. */
+				__('Order number and email address do not match, so this is ordered on its own, with its own delivery and freight. Contact %s if it should go with another order.', O_TEXTDOMAIN),
+				oko_shop_name(oko_resolve_checkout_merchant()['merchant'])
+			)
+			: oko_addon_why($answer) . ' ' . __('This is ordered on its own, with its own delivery and freight.', O_TEXTDOMAIN);
 	}
 
 	echo '<tr class="okoskabet-addon-notice"><td colspan="2">' . esc_html($message) . '</td></tr>';
@@ -2303,15 +2330,13 @@ function oko_addon_own_method_refused(): ?string
 
 	$answer = oko_addon_in_checkout();
 
-	// An order that exists but can no longer take more is not refused: it goes
-	// through on the shop's method and is not put on the delivery, as before
-	// 1.7.0. Refusing it stopped Gaardmester's customers from ordering at all
-	// once the earlier order was past the cutoff (13 December 2026).
-	if ($answer['order'] !== null || $answer['reason'] === 'too_late') {
+	// An order that exists but can no longer take more is not refused; see
+	// OKO_ADDON_GOES_THROUGH.
+	if ($answer['order'] !== null || in_array($answer['reason'], OKO_ADDON_GOES_THROUGH, true)) {
 		return null;
 	}
 
-	return oko_addon_own_method_refusal($answer['reason']);
+	return oko_addon_own_method_refusal($answer);
 }
 
 /**
@@ -2324,18 +2349,168 @@ function oko_addon_own_method_refused(): ?string
  * that way with no number at all. A real order that is past its cutoff is
  * not a refusal; see oko_addon_own_method_refused().
  *
- * @param string $reason As oko_addon_parent_order() gives it.
+ * An unknown number and somebody else's answer alike (Marc, 13 December 2026:
+ * "mail og ordre nr passer ikke sammen"), so the checkout still does not say
+ * whether a number exists.
+ *
+ * @param array<string,mixed> $answer As oko_addon_parent_order() gives it.
  */
-function oko_addon_own_method_refusal(string $reason): string
+function oko_addon_own_method_refusal(array $answer): string
 {
-	switch ($reason) {
+	switch ($answer['reason']) {
 		case 'unknown':
-			return __('We cannot find that order number on your email address. Correct the number, or choose another shipping method.', O_TEXTDOMAIN);
+			return sprintf(
+				/* translators: %s: the shop's name. */
+				__('Order number and email address do not match. Check both, or contact %s.', O_TEXTDOMAIN),
+				oko_shop_name(oko_resolve_checkout_merchant()['merchant'])
+			);
 		case 'not_a_delivery':
-			return __('That order has no delivery to add this to. Choose another shipping method.', O_TEXTDOMAIN);
+			return sprintf(
+				/* translators: 1: the earlier order's number, 2: the shop's name. */
+				__('Order %1$s is not delivered by us, so nothing can be added to it here. Choose another shipping method, or contact %2$s.', O_TEXTDOMAIN),
+				oko_addon_found_number($answer),
+				oko_addon_found_shop($answer)
+			);
 		default:
-			return __('This shipping method is for adding to an order you have already placed. Write that order\'s number in the field for it, or choose another shipping method.', O_TEXTDOMAIN);
+			return __('This shipping method is for adding to an order you have already placed. Write the order number in the field for it, or choose another shipping method.', O_TEXTDOMAIN);
 	}
+}
+
+/**
+ * Why the customer's own earlier order cannot be added to, in one sentence.
+ * Only for an order the email matched; see oko_addon_parent_order().
+ *
+ * @param array<string,mixed> $answer As oko_addon_parent_order() gives it.
+ */
+function oko_addon_why(array $answer): string
+{
+	$number = oko_addon_found_number($answer);
+
+	switch ($answer['reason']) {
+		case 'cutoff':
+			return sprintf(
+				/* translators: 1: the earlier order's number, 2: the deadline, e.g. "saturday 12/12 kl. 12.00". */
+				__('The deadline for adding more to order %1$s was %2$s.', O_TEXTDOMAIN),
+				$number,
+				oko_addon_deadline($answer['cutoff'])
+			);
+		case 'sent':
+			return sprintf(
+				/* translators: 1: the earlier order's number, 2: how far it has come: packed, sent or delivered. */
+				__('Order %1$s is already %2$s.', O_TEXTDOMAIN),
+				$number,
+				oko_addon_how_far((string) $answer['status'])
+			);
+		case 'cancelled':
+			/* translators: %s: the earlier order's number. */
+			return sprintf(__('Order %s is cancelled.', O_TEXTDOMAIN), $number);
+		case 'not_at_okoskabet':
+			/* translators: %s: the earlier order's number. */
+			return sprintf(__('We cannot find the delivery for order %s.', O_TEXTDOMAIN), $number);
+		default:
+			/* translators: %s: the earlier order's number. */
+			return sprintf(__('We cannot see right now whether order %s can take more.', O_TEXTDOMAIN), $number);
+	}
+}
+
+/**
+ * What the checkout says on the shop's own add-on method when the order goes
+ * through without riding along: why, and that the shop is the one to ask.
+ *
+ * @param array<string,mixed> $answer As oko_addon_parent_order() gives it.
+ */
+function oko_addon_goes_through_message(array $answer): string
+{
+	$shop = oko_addon_found_shop($answer);
+
+	if ($answer['reason'] === 'cancelled') {
+		return sprintf(
+			/* translators: 1: the earlier order's number, 2: the shop's name. */
+			__('Order %1$s is cancelled, so the goods cannot be added to it. Contact %2$s.', O_TEXTDOMAIN),
+			oko_addon_found_number($answer),
+			$shop
+		);
+	}
+
+	if ($answer['reason'] === 'not_at_okoskabet') {
+		return oko_addon_why($answer) . ' ' . sprintf(
+			/* translators: %s: the shop's name. */
+			__('The goods therefore do not come with it automatically. Contact %s.', O_TEXTDOMAIN),
+			$shop
+		);
+	}
+
+	return oko_addon_why($answer) . ' ' . sprintf(
+		/* translators: %s: the shop's name. */
+		__('The goods therefore do not come with that delivery automatically. Contact %s if they should.', O_TEXTDOMAIN),
+		$shop
+	);
+}
+
+/** The number the customer's earlier order prints, as they know it. */
+function oko_addon_found_number(array $answer): string
+{
+	return $answer['found'] instanceof \WC_Order ? (string) $answer['found']->get_order_number() : '';
+}
+
+/** The shop the customer's earlier order is with, by name. */
+function oko_addon_found_shop(array $answer): string
+{
+	return oko_shop_name(
+		$answer['found'] instanceof \WC_Order
+			? oko_merchant_for_order($answer['found'])
+			: oko_resolve_checkout_merchant()['merchant']
+	);
+}
+
+/** A deadline as the customer reads it: weekday, day/month and the time. */
+function oko_addon_deadline(?\DateTimeImmutable $cutoff): string
+{
+	if ($cutoff === null) {
+		return '';
+	}
+
+	/* translators: date format for a deadline, PHP date() letters: "l j/n \a\t H:i" reads "Saturday 12/12 at 12:00". */
+	return wp_date(__('l j/n \\a\\t H:i', O_TEXTDOMAIN), $cutoff->getTimestamp(), $cutoff->getTimezone());
+}
+
+/**
+ * How far a delivery has come, in a word the customer knows. Økoskabet's
+ * statuses past `registered` (ParcelStatus in delivery_backend): scanned as
+ * packed, on its way, or with the customer.
+ */
+function oko_addon_how_far(string $status): string
+{
+	switch ($status) {
+		case 'ready_for_dispatch':
+			return __('packed', O_TEXTDOMAIN);
+		case 'in_shed':
+		case 'fulfilled':
+		case 'removed':
+			return __('delivered', O_TEXTDOMAIN);
+		default:
+			return __('sent', O_TEXTDOMAIN);
+	}
+}
+
+/**
+ * The shop's name as the customer should see it in the checkout: the name the
+ * merchant has in Økoskabet's backoffice (Marc, 13 December 2026), from
+ * `name` in its `/configuration`. Until Økoskabet sends one — or when it cannot
+ * be asked — the site's own title, which is the name WooCommerce's mails sign
+ * with; failing that, "the shop".
+ *
+ * @param array<string,mixed>|null $merchant The merchant record the order or basket is with.
+ */
+function oko_shop_name(?array $merchant = null): string
+{
+	$merchant = $merchant ?? o_get_merchant();
+	$name     = trim((string) (oko_merchant_configuration((string) ($merchant['id'] ?? ''))['name'] ?? ''));
+	if ($name === '') {
+		$name = trim(wp_specialchars_decode((string) get_bloginfo('name'), ENT_QUOTES));
+	}
+
+	return $name !== '' ? $name : __('the shop', O_TEXTDOMAIN);
 }
 
 add_action('woocommerce_checkout_create_order', 'oko_addon_inherits_the_delivery', 25, 2);
@@ -3182,15 +3357,35 @@ function oko_forget_shipment(string $reference, array $merchant): void
  */
 function oko_shipment_at_okoskabet(string $reference, array $merchant): ?array
 {
+	return oko_shipment_lookup($reference, $merchant)['shipment'];
+}
+
+/**
+ * The shipment as Økoskabet has it, and the HTTP status it answered with.
+ *
+ * The same lookup as oko_shipment_at_okoskabet(), for the one caller that has
+ * to tell the customer which no it was: a 404 is a delivery Økoskabet does not
+ * have, anything else without a shipment is a question we could not get
+ * answered. 0 is no answer at all.
+ *
+ * @param string              $reference The shipment reference.
+ * @param array<string,mixed> $merchant  The merchant record.
+ * @return array{shipment:?array<string,mixed>,code:int}
+ */
+function oko_shipment_lookup(string $reference, array $merchant): array
+{
 	$key    = oko_shipment_transient_key($reference, $merchant);
 	$cached = get_transient($key);
 	if (is_array($cached)) {
-		return isset($cached[OKO_NO_ANSWER]) ? null : $cached;
+		return isset($cached[OKO_NO_ANSWER])
+			? array('shipment' => null, 'code' => (int) ($cached['code'] ?? 0))
+			: array('shipment' => $cached, 'code' => 200);
 	}
 
 	$response = oko_api_request($merchant, 'GET', '/api/v1/shipments/' . rawurlencode($reference), null, 10);
+	$code     = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
 
-	$shipment = is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200
+	$shipment = $code !== 200
 		? null
 		: oko_shipment_from_body(wp_remote_retrieve_body($response));
 
@@ -3203,11 +3398,11 @@ function oko_shipment_at_okoskabet(string $reference, array $merchant): ?array
 	// while they are still filling in the form.
 	set_transient(
 		$key,
-		$shipment ?? array(OKO_NO_ANSWER => true),
+		$shipment ?? array(OKO_NO_ANSWER => true, 'code' => $code),
 		$shipment === null ? 30 : MINUTE_IN_SECONDS
 	);
 
-	return $shipment;
+	return array('shipment' => $shipment, 'code' => $shipment === null ? $code : 200);
 }
 
 /** Marks a remembered "we asked and got nothing", as against a shipment. */
@@ -3369,20 +3564,61 @@ function oko_merchant_for_order($order): array
  */
 function oko_order_can_still_take_more($order, string $delivery_date): bool
 {
+	return oko_why_order_cannot_take_more($order, $delivery_date)['reason'] === '';
+}
+
+/**
+ * Why an order can no longer take more, or '' when it can.
+ *
+ * The same two bounds as oko_order_can_still_take_more(), with what was found,
+ * so the checkout can tell the customer which it was rather than one sentence
+ * for all of them (Marc, 13 December 2026). "We could not ask" stays apart
+ * from the cutoff: a checkout that blamed a deadline for an Økoskabet that did
+ * not answer would be telling the customer something that is not so.
+ *
+ * - `unreachable`:      no key, no configuration, or the lookup failed.
+ * - `cutoff`:           the deadline has passed; `cutoff` is when it was.
+ * - `cancelled`:        Økoskabet has the delivery as cancelled.
+ * - `sent`:             it has moved on from the merchant; `status` says how far.
+ * - `not_at_okoskabet`: Økoskabet answered that it has no such delivery.
+ *
+ * @param \WC_Order $order         The earlier order.
+ * @param string    $delivery_date Its delivery date, `Y-m-d`.
+ * @return array{reason:string,cutoff:?\DateTimeImmutable,status:string}
+ */
+function oko_why_order_cannot_take_more($order, string $delivery_date): array
+{
+	$answer = static function (string $reason, ?\DateTimeImmutable $cutoff = null, string $status = ''): array {
+		return array('reason' => $reason, 'cutoff' => $cutoff, 'status' => $status);
+	};
+
 	if (! $order instanceof \WC_Order) {
-		return false;
+		return $answer('unreachable');
 	}
 
 	$merchant = oko_merchant_for_order($order);
 	if (empty($merchant['api_key'])) {
-		return false;
+		return $answer('unreachable');
 	}
 
-	if (! oko_before_cutoff_for($delivery_date, $merchant)) {
-		return false;
+	$last = oko_cutoff_for($delivery_date, $merchant);
+	if ($last === null) {
+		return $answer('unreachable');
+	}
+	if (new \DateTimeImmutable('now', $last->getTimezone()) >= $last) {
+		return $answer('cutoff', $last);
 	}
 
-	return oko_shipment_still_with_merchant($order, $merchant);
+	$found  = oko_shipment_lookup(oko_shipment_reference($order), $merchant);
+	$status = (string) ($found['shipment']['status'] ?? '');
+	if ($found['shipment'] === null) {
+		return $answer($found['code'] === 404 ? 'not_at_okoskabet' : 'unreachable');
+	}
+	if ($status === 'registered') {
+		return $answer('');
+	}
+
+	return $answer($status === 'cancelled' ? 'cancelled' : 'sent', null, $status);
 }
 
 /**
@@ -3418,12 +3654,27 @@ const OKO_LOGISTICS_CUTOFF = '21:30:00';
  */
 function oko_before_cutoff_for(string $delivery_date, array $merchant, ?\DateTimeImmutable $now = null): bool
 {
+	$last = oko_cutoff_for($delivery_date, $merchant);
+
+	return $last !== null && ($now ?? new \DateTimeImmutable('now', $last->getTimezone())) < $last;
+}
+
+/**
+ * The last moment the shop takes orders for a delivery day, in Økoskabet's
+ * time zone, or null when it cannot be worked out — a configuration we could
+ * not fetch, or a date that is not one. See oko_before_cutoff_for().
+ *
+ * @param string              $delivery_date `Y-m-d`.
+ * @param array<string,mixed> $merchant      The merchant record.
+ */
+function oko_cutoff_for(string $delivery_date, array $merchant): ?\DateTimeImmutable
+{
 	$configuration = oko_merchant_configuration((string) ($merchant['id'] ?? ''));
 	$cutoff        = (array) ($configuration['order_cutoff'] ?? array());
 
 	// No `order_cutoff` at all is a configuration we could not fetch.
 	if (! array_key_exists('order_cutoff', $configuration)) {
-		return false;
+		return null;
 	}
 
 	$time = (string) ($cutoff['time'] ?? '');
@@ -3436,34 +3687,11 @@ function oko_before_cutoff_for(string $delivery_date, array $merchant, ?\DateTim
 	try {
 		$zone = new \DateTimeZone((string) ($cutoff['time_zone'] ?? 'Europe/Copenhagen'));
 		$last = new \DateTimeImmutable($delivery_date . ' ' . $time, $zone);
-		$last = $last->modify('-' . $days . ' days');
 
-		return ($now ?? new \DateTimeImmutable('now', $zone)) < $last;
+		return $last->modify('-' . $days . ' days');
 	} catch (\Exception $e) {
-		return false;
+		return null;
 	}
-}
-
-/**
- * Whether the merchant still has the shipment, as Økoskabet sees it.
- *
- * Anything past `registered` has been handled — scanned, packed, on its way —
- * and nothing can be added to it any more. A shipment Økoskabet does not know
- * is one that never arrived, and that cannot be ridden along with either.
- *
- * @param \WC_Order           $order    The earlier order.
- * @param array<string,mixed> $merchant The merchant record.
- * @return bool
- */
-function oko_shipment_still_with_merchant($order, array $merchant): bool
-{
-	if (! $order instanceof \WC_Order || empty($merchant['api_key'])) {
-		return false;
-	}
-
-	$shipment = oko_shipment_at_okoskabet(oko_shipment_reference($order), $merchant);
-
-	return $shipment !== null && (string) ($shipment['status'] ?? '') === 'registered';
 }
 
 /**

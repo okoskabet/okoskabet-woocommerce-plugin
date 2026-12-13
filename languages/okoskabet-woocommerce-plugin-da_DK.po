@@ -278,7 +278,7 @@ msgstr "søndage"
 
 # Customer-facing exception explanations
 msgid "The items in your cart have conflicting delivery rules, so no single date works for all of them. See below."
-msgstr "Varerne i din kurv har modstridende leveringsregler så ingen dato passer til dem alle. Se nedenfor."
+msgstr "Varerne i din kurv har modstridende leveringsregler, så ingen dato passer til dem alle. Se nedenfor."
 
 msgid "can only be delivered on %s"
 msgstr "kan kun leveres %s"
@@ -324,10 +324,7 @@ msgid "Delivery to Økoskabet"
 msgstr "Levering til Økoskabet"
 
 msgid "Please select an Økoskab and Delivery date before submitting the order."
-msgstr "Vælg venligst et Økoskab og en leveringsdato før du afsender ordren."
-
-msgid "You can remove one or more of the marked items from your cart to get more delivery options, or contact us for help."
-msgstr "Du kan fjerne en eller flere af de markerede varer fra kurven for at få flere leveringsmuligheder, eller kontakte os for hjælp."
+msgstr "Vælg et Økoskab og en leveringsdato, før du bestiller."
 
 # Split-checkout strings (1.3.0)
 msgid "Allow split checkout"
@@ -360,9 +357,6 @@ msgstr "Bekræft venligst opdelingen først."
 
 msgid "Working…"
 msgstr "Arbejder…"
-
-msgid "Could not start split checkout. Please try again."
-msgstr "Kunne ikke starte opdelt checkout. Prøv venligst igen."
 
 msgid "You're ordering delivery %1$d of %2$d"
 msgstr "Du bestiller levering %1$d af %2$d"
@@ -453,10 +447,7 @@ msgstr "Hvor langt ud i fremtiden leveringsdatoer hentes fra Økoskabet som udga
 
 # Customer-facing fallback when no delivery dates are available
 msgid "No delivery dates available right now"
-msgstr "Ingen leveringsdage tilgængelige lige nu"
-
-msgid "We can't find a delivery date for the products in your cart at this time. Please contact the shop so we can help you complete the order — sometimes it's a temporary configuration issue we can resolve quickly."
-msgstr "Vi kan ikke finde en leveringsdag for produkterne i din kurv lige nu. Kontakt venligst shoppen så vi kan hjælpe dig med at gennemføre ordren — nogle gange er det en midlertidig konfigurations-fejl vi kan løse hurtigt."
+msgstr "Ingen leveringsdage lige nu"
 
 # ----------------------------------------------------------------------
 # 1.4.0 — full Danish translation pass on multi-merchant UI
@@ -823,12 +814,6 @@ msgstr "Afhentningsdato"
 
 msgid "— choose —"
 msgstr "— vælg —"
-
-msgid "No pickup locations have been set up. Please contact the shop."
-msgstr "Der er ikke sat nogen afhentningssteder op. Kontakt venligst butikken."
-
-msgid "No pickup dates are available right now. Please contact the shop."
-msgstr "Der er ingen ledige afhentningsdatoer lige nu. Kontakt venligst butikken."
 
 # ----------------------------------------------------------------------
 # Packaging fee (1.4.6)
@@ -1365,9 +1350,6 @@ msgstr "Vi tog %s ud af din kurv. Resten forudbestilles samlet."
 msgid "Choose one of the options first."
 msgstr "Vælg en af mulighederne først."
 
-msgid "Could not remove the items. Please try again."
-msgstr "Kunne ikke fjerne varerne. Prøv venligst igen."
-
 msgid "That option is no longer available. Please try again."
 msgstr "Den mulighed er der ikke længere. Prøv venligst igen."
 
@@ -1391,9 +1373,6 @@ msgstr "Din kurv har brug for mere end én leveringsdag. Vælg venligst en af mu
 
 msgid "We cannot find a delivery day for your basket"
 msgstr "Vi kan ikke finde en leveringsdag til din kurv"
-
-msgid "One or more items in the basket cannot be delivered at the moment. Please go back to the basket and remove them, or contact the shop."
-msgstr "En eller flere varer i kurven kan ikke leveres lige nu. Gå venligst tilbage til kurven og fjern dem, eller kontakt butikken."
 
 msgid "Back to the basket"
 msgstr "Tilbage til kurven"
@@ -1540,9 +1519,6 @@ msgstr "Varer, I ikke vil gemme til en senere dato — frisk frugt og grønt og 
 
 msgid "Move %1$s to %2$s"
 msgstr "Flyt %1$s til %2$s"
-
-msgid "Could not move that item. Please try again."
-msgstr "Varen kunne ikke flyttes. Prøv igen."
 
 msgid "That item cannot go in that delivery."
 msgstr "Den vare kan ikke komme med i den levering."
@@ -1801,9 +1777,6 @@ msgstr "Tillæg til ordre %s"
 msgid "Order %s is an addition to this one"
 msgstr "Ordre %s er et tillæg til denne"
 
-msgid "We cannot find that order number on your email address. This is ordered on its own, with its own delivery."
-msgstr "Vi kan ikke finde det ordrenummer på din mailadresse. Dette bestilles for sig, med sin egen levering."
-
 msgid "The goods could not be added to order %1$s (%2$s). Økoskabet has not been told about this order."
 msgstr "Varerne kunne ikke lægges til ordre %1$s (%2$s). Økoskabet har ikke fået besked om denne ordre."
 
@@ -1830,21 +1803,6 @@ msgstr "TILLÆG: ordre %s er annulleret. Dens varer er taget af listen."
 
 msgid "ADDITION: order %s was refunded. Its goods have been taken off the list."
 msgstr "TILLÆG: ordre %s er refunderet. Dens varer er taget af listen."
-
-msgid "That order can no longer take anything more. This is ordered on its own, with its own delivery."
-msgstr "Den ordre kan ikke tage imod mere. Dette bestilles for sig, med sin egen levering."
-
-msgid "That order can no longer take anything more, so these goods are not added to its delivery automatically."
-msgstr "Den ordre kan ikke tage imod mere, så varerne kommer ikke automatisk med på dens levering."
-
-msgid "We cannot find that order number on your email address. Correct the number, or choose another shipping method."
-msgstr "Vi kan ikke finde det ordrenummer på din mailadresse. Ret nummeret, eller vælg en anden fragtmetode."
-
-msgid "That order has no delivery to add this to. Choose another shipping method."
-msgstr "Den ordre har ingen levering, dette kan lægges på. Vælg en anden fragtmetode."
-
-msgid "This shipping method is for adding to an order you have already placed. Write that order's number in the field for it, or choose another shipping method."
-msgstr "Denne fragtmetode er til tillæg til en ordre, du allerede har lagt. Skriv den ordres nummer i feltet til det, eller vælg en anden fragtmetode."
 
 msgid "Order %s could not be read, so nothing was added to it. Økoskabet has not been told about this order."
 msgstr "Ordre %s kunne ikke læses, så der blev ikke lagt noget til den. Økoskabet har ikke fået besked om denne ordre."
@@ -2258,12 +2216,6 @@ msgstr "Det abonnement er ikke dit."
 msgid "Saved. Økoskabet has been told."
 msgstr "Gemt. Økoskabet har fået besked."
 
-#: functions/engine-subscriptions.php
-#. translators: %s: Økoskabet's code for why not.
-#, php-format
-msgid "That did not work (%s)."
-msgstr "Det lykkedes ikke (%s)."
-
 #: backend/Settings_Page.php
 msgid "Subscriptions through Økoskabet"
 msgstr "Abonnementer gennem Økoskabet"
@@ -2403,3 +2355,114 @@ msgid "%d product that is shipped has no weight. An order with it on is sent to 
 msgid_plural "%d products that are shipped have no weight. An order with one of them on is sent to Økoskabet without a weight, and the carrier gets the boxes' standard weight instead."
 msgstr[0] "%d vare, der sendes, har ingen vægt. En ordre med den sendes til Økoskabet uden vægt, og fragtfirmaet får kassernes standardvægt i stedet."
 msgstr[1] "%d varer, der sendes, har ingen vægt. En ordre med en af dem sendes til Økoskabet uden vægt, og fragtfirmaet får kassernes standardvægt i stedet."
+
+#, php-format
+msgid "Order number and email address do not match, so this is ordered on its own, with its own delivery and freight. Contact %s if it should go with another order."
+msgstr "Ordrenummer og mailadresse passer ikke sammen, så dette bestilles for sig, med sin egen levering og fragt. Kontakt %s, hvis det skulle med en anden ordre."
+
+msgid "This is ordered on its own, with its own delivery and freight."
+msgstr "Dette bestilles for sig, med sin egen levering og fragt."
+
+#, php-format
+msgid "Order number and email address do not match. Check both, or contact %s."
+msgstr "Ordrenummer og mailadresse passer ikke sammen. Tjek begge, eller kontakt %s."
+
+#, php-format
+msgid "Order %1$s is not delivered by us, so nothing can be added to it here. Choose another shipping method, or contact %2$s."
+msgstr "Ordre %1$s bliver ikke leveret af os, så der kan ikke lægges noget til den her. Vælg en anden fragtmetode, eller kontakt %2$s."
+
+msgid "This shipping method is for adding to an order you have already placed. Write the order number in the field for it, or choose another shipping method."
+msgstr "Denne fragtmetode er til tillæg til en ordre, du allerede har lagt. Skriv ordrenummeret i feltet til det, eller vælg en anden fragtmetode."
+
+#, php-format
+msgid "The deadline for adding more to order %1$s was %2$s."
+msgstr "Fristen for at lægge mere til ordre %1$s var %2$s."
+
+#, php-format
+msgid "Order %1$s is already %2$s."
+msgstr "Ordre %1$s er allerede %2$s."
+
+#, php-format
+msgid "Order %s is cancelled."
+msgstr "Ordre %s er annulleret."
+
+#, php-format
+msgid "We cannot find the delivery for order %s."
+msgstr "Vi kan ikke finde leveringen til ordre %s."
+
+#, php-format
+msgid "We cannot see right now whether order %s can take more."
+msgstr "Vi kan ikke se lige nu, om ordre %s kan tage mere."
+
+#, php-format
+msgid "Order %1$s is cancelled, so the goods cannot be added to it. Contact %2$s."
+msgstr "Ordre %1$s er annulleret, så varerne kan ikke lægges til den. Kontakt %2$s."
+
+#, php-format
+msgid "The goods therefore do not come with it automatically. Contact %s."
+msgstr "Varerne kommer derfor ikke automatisk med. Kontakt %s."
+
+#, php-format
+msgid "The goods therefore do not come with that delivery automatically. Contact %s if they should."
+msgstr "Varerne kommer derfor ikke automatisk med på den levering. Kontakt %s, hvis de skal med."
+
+msgid "l j/n \\a\\t H:i"
+msgstr "l j/n \\k\\l. H.i"
+
+msgid "packed"
+msgstr "pakket"
+
+msgid "delivered"
+msgstr "leveret"
+
+msgid "sent"
+msgstr "sendt"
+
+msgid "the shop"
+msgstr "butikken"
+
+#, php-format
+msgid "You can remove one or more of the marked items from your cart to get more delivery options, or contact %s for help."
+msgstr "Du kan fjerne en eller flere af de markerede varer fra kurven for at få flere leveringsmuligheder, eller kontakte %s for hjælp."
+
+#, php-format
+msgid "We cannot find a delivery day for the products in your cart. Contact %s, and they will help you with the order."
+msgstr "Vi kan ikke finde en leveringsdag til varerne i din kurv. Kontakt %s, så hjælper de dig med ordren."
+
+#, php-format
+msgid "There are no pickup locations to choose right now. Contact %s."
+msgstr "Der er ingen afhentningssteder at vælge lige nu. Kontakt %s."
+
+#, php-format
+msgid "There are no free pickup days right now. Contact %s."
+msgstr "Der er ingen ledige afhentningsdage lige nu. Kontakt %s."
+
+#, php-format
+msgid "Contact %s if you need help."
+msgstr "Kontakt %s, hvis du har brug for hjælp."
+
+#, php-format
+msgid "%1$s cannot be delivered right now. Remove them from the basket, or contact %2$s."
+msgstr "%1$s kan ikke leveres lige nu. Fjern dem fra kurven, eller kontakt %2$s."
+
+#, php-format
+msgid "One or more items in the basket cannot be delivered right now. Remove them from the basket, or contact %s."
+msgstr "En eller flere varer i kurven kan ikke leveres lige nu. Fjern dem fra kurven, eller kontakt %s."
+
+#, php-format
+msgid "That did not work. Try again, or contact %s."
+msgstr "Det lykkedes ikke. Prøv igen, eller kontakt %s."
+
+#, php-format
+msgid "Contact %s if you think it should be."
+msgstr "Kontakt %s, hvis du mener, den burde kunne."
+
+#, php-format
+msgid "Contact %s for other options."
+msgstr "Kontakt %s for andre muligheder."
+
+msgid "Please select a Delivery date before submitting the order."
+msgstr "Vælg en leveringsdato, før du bestiller."
+
+msgid "Please select a pickup location and a pickup date before submitting the order."
+msgstr "Vælg et afhentningssted og en afhentningsdato, før du bestiller."

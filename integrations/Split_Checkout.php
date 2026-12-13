@@ -1520,7 +1520,7 @@ class Split_Checkout extends Base {
 		// could be removed to rescue the rest. Say so plainly rather than
 		// showing two buttons that do nothing.
 		if ( ! $can_split && empty( $options ) ) {
-			$this->render_dead_end_banner();
+			$this->render_dead_end_banner( $groups );
 			return;
 		}
 
@@ -1727,10 +1727,14 @@ class Split_Checkout extends Base {
 			var AJAX_URL       = <?php echo wp_json_encode( $ajax_url ); ?>;
 			var NONCE          = <?php echo wp_json_encode( $nonce ); ?>;
 			var TXT_WORKING    = <?php echo wp_json_encode( __( 'Working…', O_TEXTDOMAIN ) ); ?>;
-			var TXT_ERR_START  = <?php echo wp_json_encode( __( 'Could not start split checkout. Please try again.', O_TEXTDOMAIN ) ); ?>;
-			var TXT_ERR_REDUCE = <?php echo wp_json_encode( __( 'Could not remove the items. Please try again.', O_TEXTDOMAIN ) ); ?>;
+			<?php
+			/* translators: %s: the shop's name. */
+			$oko_did_not_work = sprintf( __( 'That did not work. Try again, or contact %s.', O_TEXTDOMAIN ), oko_shop_name( oko_resolve_checkout_merchant()['merchant'] ) );
+			?>
+			var TXT_ERR_START  = <?php echo wp_json_encode( $oko_did_not_work ); ?>;
+			var TXT_ERR_REDUCE = <?php echo wp_json_encode( $oko_did_not_work ); ?>;
 			var TXT_ERR_PICK   = <?php echo wp_json_encode( __( 'Choose one of the options first.', O_TEXTDOMAIN ) ); ?>;
-			var TXT_ERR_MOVE   = <?php echo wp_json_encode( __( 'Could not move that item. Please try again.', O_TEXTDOMAIN ) ); ?>;
+			var TXT_ERR_MOVE   = <?php echo wp_json_encode( $oko_did_not_work ); ?>;
 			var PRE_ORDER      = <?php echo wp_json_encode( $this->is_pre_order_mode() ? '1' : '0' ); ?>;
 
 			function errorBox() { return document.getElementById('oko-split-error'); }
@@ -1931,12 +1935,28 @@ class Split_Checkout extends Base {
 	 * In practice this is a rule that has closed on a product already in the
 	 * basket, so the honest answer is to send the customer to the shop.
 	 */
-	private function render_dead_end_banner(): void {
+	private function render_dead_end_banner( array $groups ): void {
+		// The items with no day at all are the ones to name: the rest could go.
+		$stuck = array();
+		foreach ( $groups as $group ) {
+			if ( (string) ( $group['suggested_date'] ?? '' ) === '' ) {
+				$stuck = array_merge( $stuck, (array) ( $group['product_names'] ?? array() ) );
+			}
+		}
+		$stuck = self::format_name_list( array_values( array_unique( $stuck ) ) );
+		$shop  = oko_shop_name( oko_resolve_checkout_merchant()['merchant'] );
+
 		echo '<style>form.checkout.woocommerce-checkout { display: none !important; }</style>';
 		echo '<div class="oko-split-banner" style="background:#fff5f5;border:1px solid #f0c0c0;border-left:4px solid #c44;padding:20px;margin:0 0 24px;border-radius:4px;">';
 		echo '<h3 style="margin:0 0 12px;">' . esc_html__( 'We cannot find a delivery day for your basket', O_TEXTDOMAIN ) . '</h3>';
 		echo '<p style="margin:0;">'
-			. esc_html__( 'One or more items in the basket cannot be delivered at the moment. Please go back to the basket and remove them, or contact the shop.', O_TEXTDOMAIN )
+			. esc_html(
+				$stuck !== ''
+					/* translators: 1: the items, e.g. "Mælk og Brød", 2: the shop's name. */
+					? sprintf( __( '%1$s cannot be delivered right now. Remove them from the basket, or contact %2$s.', O_TEXTDOMAIN ), $stuck, $shop )
+					/* translators: %s: the shop's name. */
+					: sprintf( __( 'One or more items in the basket cannot be delivered right now. Remove them from the basket, or contact %s.', O_TEXTDOMAIN ), $shop )
+			)
 			. '</p>';
 		printf(
 			'<p style="margin:12px 0 0;"><a class="button" href="%s">%s</a></p>',

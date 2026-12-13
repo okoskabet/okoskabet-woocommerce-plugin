@@ -27,7 +27,16 @@ use okoskabet_woocommerce_plugin\Integrations\Merchants;
 class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCase
 {
 	/** What the ticked method is refused with when no number is written. */
-	private const ASK_FOR_THE_NUMBER = 'This shipping method is for adding to an order you have already placed. Write that order\'s number in the field for it, or choose another shipping method.';
+	private const ASK_FOR_THE_NUMBER = 'This shipping method is for adding to an order you have already placed. Write the order number in the field for it, or choose another shipping method.';
+
+	/** The shop's name as Økoskabet's backoffice has it, in `/configuration`. */
+	private const SHOP = 'Gaardmester fra backoffice';
+
+	/** @var int What Økoskabet answers a shipment lookup with. */
+	private $shipment_code = 200;
+
+	/** @var string The shipment's status in that answer. */
+	private $shipment_status = 'registered';
 
 	/** @var int The shop's "Tillæg til en igangværende ordre", ticked. */
 	private $addon_pickup = 0;
@@ -41,7 +50,9 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	public function setUp(): void
 	{
 		parent::setUp();
-		$this->writes = array();
+		$this->writes          = array();
+		$this->shipment_code   = 200;
+		$this->shipment_status = 'registered';
 
 		delete_option(Merchants::OPTION_KEY);
 		Merchants::purge_config_cache();
@@ -51,9 +62,7 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 				'default' => array('id' => 'default', 'label' => 'A', 'api_key' => 'key-a', 'staging' => true),
 			),
 		));
-		set_transient(o_configuration_transient_key('default'), array(
-			'order_cutoff' => array('time' => '12:00:00', 'days_before_delivery' => 1, 'time_zone' => 'Europe/Copenhagen'),
-		), 60);
+		$this->configure(array('name' => self::SHOP));
 
 		// Økoskabet has every shipment and takes every write; nothing leaves the test.
 		add_filter('pre_http_request', function ($preempt, $args, $url) {
@@ -65,9 +74,13 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 				$this->writes[] = $method . ' ' . (string) wp_parse_url($url, PHP_URL_PATH);
 			}
 
+			if ($method === 'GET' && strpos((string) $url, '/api/v1/shipments/') !== false && $this->shipment_code !== 200) {
+				return array('response' => array('code' => $this->shipment_code), 'body' => '{}');
+			}
+
 			return array(
 				'response' => array('code' => 200),
-				'body'     => wp_json_encode(array('shipment_reference' => 'x', 'status' => 'registered', 'notes' => '')),
+				'body'     => wp_json_encode(array('shipment_reference' => 'x', 'status' => $this->shipment_status, 'notes' => '')),
 			);
 		}, 1, 3);
 
@@ -178,9 +191,130 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	{
 		return array(
 			'no number'      => array('no number', self::ASK_FOR_THE_NUMBER),
-			'unknown number' => array('unknown number', 'We cannot find that order number on your email address. Correct the number, or choose another shipping method.'),
-			'wrong email'    => array('wrong email', 'We cannot find that order number on your email address. Correct the number, or choose another shipping method.'),
+			'unknown number' => array('unknown number', self::no_match()),
+			'wrong email'    => array('wrong email', self::no_match()),
 		);
+	}
+
+	/**
+	 * An unknown number and another customer's answer word for word alike, so
+	 * the checkout does not tell anybody whether a number exists.
+	 */
+	public function test_an_unknown_number_and_another_customers_are_told_the_same(): void
+	{
+		$parent = $this->a_booked_order('+5 days');
+
+		$unknown = $this->messages_in($this->checkout_reply($this->addon_pickup, '70000001'));
+		$theirs  = $this->messages_in($this->checkout_reply($this->addon_pickup, (string) $parent->get_order_number(), null, 'en-anden@example.com'));
+
+		$this->assertSame($unknown, $theirs);
+		$this->assertStringNotContainsString((string) $parent->get_order_number(), $theirs);
+	}
+
+	/**
+	 * Every reason the customer's own order cannot take more goes through on
+	 * the shop's method, and the checkout says which reason it was, the
+	 * order's number and the shop to contact. Nothing reaches Økoskabet.
+	 *
+	 * @dataProvider reasons_it_goes_through
+	 */
+	public function test_each_reason_goes_through_and_says_why(string $reason, string $day, callable $arrange, callable $said): void
+	{
+		$parent = $this->a_booked_order($day);
+		$arrange($this);
+		$number = (string) $parent->get_order_number();
+		$this->assertSame($reason, oko_addon_parent_order($number, 'kunde@example.com')['reason']);
+
+		$notice = $this->notice_for_number($this->addon_pickup, $number);
+		$this->assertStringContainsString(esc_html($said($number)), $notice);
+		$this->assertStringContainsString(esc_html(self::SHOP), $notice);
+
+		$order = $this->checkout_posting($this->addon_pickup, $number);
+		$this->assert_the_shops_own($order, $parent);
+	}
+
+	/** @return array<string,array{string,string,callable,callable}> */
+	public function reasons_it_goes_through(): array
+	{
+		$why = static function (string $sentence, string $tail): callable {
+			return static function (string $number) use ($sentence, $tail): string {
+				return sprintf(__($sentence, O_TEXTDOMAIN), $number) . ' ' . sprintf(__($tail, O_TEXTDOMAIN), self::SHOP);
+			};
+		};
+		$nothing = static function (): void {
+		};
+		$tail = 'The goods therefore do not come with that delivery automatically. Contact %s if they should.';
+
+		return array(
+			'past the deadline' => array('cutoff', '-1 day', $nothing, static function (string $number): string {
+				$last = oko_cutoff_for(gmdate('Y-m-d', strtotime('-1 day')), o_get_merchant());
+				return sprintf(__('The deadline for adding more to order %1$s was %2$s.', O_TEXTDOMAIN), $number, oko_addon_deadline($last));
+			}),
+			'packed'            => array('sent', '+5 days', static function ($t): void {
+				$t->shipment_status = 'ready_for_dispatch';
+			}, static function (string $number): string {
+				return sprintf(__('Order %1$s is already %2$s.', O_TEXTDOMAIN), $number, __('packed', O_TEXTDOMAIN));
+			}),
+			'delivered'         => array('sent', '+5 days', static function ($t): void {
+				$t->shipment_status = 'fulfilled';
+			}, static function (string $number): string {
+				return sprintf(__('Order %1$s is already %2$s.', O_TEXTDOMAIN), $number, __('delivered', O_TEXTDOMAIN));
+			}),
+			'cancelled'         => array('cancelled', '+5 days', static function ($t): void {
+				$t->shipment_status = 'cancelled';
+			}, static function (string $number): string {
+				return sprintf(__('Order %1$s is cancelled, so the goods cannot be added to it. Contact %2$s.', O_TEXTDOMAIN), $number, self::SHOP);
+			}),
+			'not at Økoskabet'  => array('not_at_okoskabet', '+5 days', static function ($t): void {
+				$t->shipment_code = 404;
+			}, $why('We cannot find the delivery for order %s.', 'The goods therefore do not come with it automatically. Contact %s.')),
+			'could not ask'     => array('unreachable', '+5 days', static function ($t): void {
+				$t->shipment_code = 503;
+			}, $why('We cannot see right now whether order %s can take more.', $tail)),
+		);
+	}
+
+	/** "Could not ask" never claims a deadline, whatever the date. */
+	public function test_could_not_ask_does_not_claim_a_deadline(): void
+	{
+		$parent = $this->a_booked_order('+5 days');
+		$this->shipment_code = 503;
+
+		$notice = $this->notice_for_number($this->addon_pickup, (string) $parent->get_order_number());
+
+		$this->assertStringNotContainsString(esc_html(__('The deadline for adding more to order %1$s was %2$s.', O_TEXTDOMAIN)), $notice);
+		$this->assertStringNotContainsString('deadline', $notice);
+		$this->assertStringNotContainsString('Fristen', $notice);
+	}
+
+	/** In Danish, as Gaardmester's customers read it: the deadline with "kl." and a dot in the time. */
+	public function test_in_danish_the_deadline_reads_as_approved(): void
+	{
+		$parent = $this->a_booked_order('-1 day');
+		load_textdomain(O_TEXTDOMAIN, dirname(__DIR__, 2) . '/languages/okoskabet-woocommerce-plugin-da_DK.mo');
+
+		try {
+			$notice = $this->notice_for_number($this->addon_pickup, (string) $parent->get_order_number());
+		} finally {
+			unload_textdomain(O_TEXTDOMAIN);
+		}
+
+		$this->assertStringContainsString('Fristen for at lægge mere til ordre ' . $parent->get_order_number() . ' var ', $notice);
+		$this->assertMatchesRegularExpression('~ \d{1,2}/\d{1,2} kl\. 12\.00\. Varerne kommer derfor ikke automatisk med på den levering\. Kontakt ~u', $notice);
+		$this->assertStringContainsString(esc_html(self::SHOP) . ', hvis de skal med.', $notice);
+	}
+
+	/** Without a name from Økoskabet the shop is called what the site is called. */
+	public function test_without_a_name_from_okoskabet_the_site_title_is_used(): void
+	{
+		$this->configure(array());
+		update_option('blogname', 'Sidetitlen');
+
+		$this->assertSame('Sidetitlen', oko_shop_name(o_get_merchant()));
+		$this->assertStringContainsString('Sidetitlen', self::no_match('Sidetitlen'));
+
+		$this->configure(array('name' => self::SHOP));
+		$this->assertSame(self::SHOP, oko_shop_name(o_get_merchant()));
 	}
 
 	/**
@@ -194,7 +328,7 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	{
 		$parent = $this->a_booked_order('-1 day');
 		$number = (string) $parent->get_order_number();
-		$this->assertSame('too_late', oko_addon_parent_order($number, 'kunde@example.com')['reason']);
+		$this->assertSame('cutoff', oko_addon_parent_order($number, 'kunde@example.com')['reason']);
 
 		$order = $this->checkout_posting($this->addon_pickup, $number);
 
@@ -238,7 +372,11 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 
 		$reply = $this->checkout_reply($this->addon_pickup, (string) $parent->get_order_number());
 
-		$this->assert_refused($reply, 'That order has no delivery to add this to. Choose another shipping method.');
+		$this->assert_refused($reply, sprintf(
+			__('Order %1$s is not delivered by us, so nothing can be added to it here. Choose another shipping method, or contact %2$s.', O_TEXTDOMAIN),
+			(string) $parent->get_order_number(),
+			self::SHOP
+		));
 	}
 
 	/** Another local pickup, not ticked, with a good number: the shop's own. */
@@ -308,8 +446,8 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		$notice = $this->notice_for($this->addon_pickup, $case);
 
 		$this->assertStringContainsString('okoskabet-addon-notice', $notice);
-		$this->assertStringContainsString(esc_html(__($said, O_TEXTDOMAIN)), $notice);
-		$this->assertStringNotContainsString(esc_html(__($not_said, O_TEXTDOMAIN)), $notice);
+		$this->assertStringContainsString(esc_html($said), $notice);
+		$this->assertStringNotContainsString(esc_html($not_said), $notice);
 	}
 
 	/**
@@ -323,8 +461,8 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	{
 		$notice = $this->notice_for($this->other_pickup, $case);
 
-		$this->assertStringContainsString(esc_html(__($said, O_TEXTDOMAIN)), $notice);
-		$this->assertStringNotContainsString(esc_html(__($not_said, O_TEXTDOMAIN)), $notice);
+		$this->assertStringContainsString(esc_html($said), $notice);
+		$this->assertStringNotContainsString(esc_html($not_said), $notice);
 	}
 
 	/** @return array<string,array{string,string,string}> Case, on the ticked method, otherwise. */
@@ -333,15 +471,21 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		return array(
 			'unknown number' => array(
 				'unknown number',
-				'We cannot find that order number on your email address. Correct the number, or choose another shipping method.',
-				'We cannot find that order number on your email address. This is ordered on its own, with its own delivery.',
+				self::no_match(),
+				sprintf(__('Order number and email address do not match, so this is ordered on its own, with its own delivery and freight. Contact %s if it should go with another order.', O_TEXTDOMAIN), self::SHOP),
 			),
 			'too late'       => array(
 				'too late',
-				'That order can no longer take anything more, so these goods are not added to its delivery automatically.',
-				'That order can no longer take anything more. This is ordered on its own, with its own delivery.',
+				sprintf(__('The goods therefore do not come with that delivery automatically. Contact %s if they should.', O_TEXTDOMAIN), self::SHOP),
+				__('This is ordered on its own, with its own delivery and freight.', O_TEXTDOMAIN),
 			),
 		);
+	}
+
+	/** What the ticked method is refused with for a number that does not match the email. */
+	private static function no_match(string $shop = self::SHOP): string
+	{
+		return sprintf(__('Order number and email address do not match. Check both, or contact %s.', O_TEXTDOMAIN), $shop);
 	}
 
 	/** Past the cutoff on the ticked method the checkout no longer tells the customer to choose another method. */
@@ -371,6 +515,15 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 
 	// --- Helpers ------------------------------------------------------------
 
+	/** Økoskabet's `/configuration` for the merchant: the cutoff, and what else is given. */
+	private function configure(array $more): void
+	{
+		Merchants::purge_config_cache();
+		set_transient(o_configuration_transient_key('default'), array_merge(array(
+			'order_cutoff' => array('time' => '12:00:00', 'days_before_delivery' => 1, 'time_zone' => 'Europe/Copenhagen'),
+		), $more), 60);
+	}
+
 	/** The checkout's notice, with one of the pickups chosen and a refused number. */
 	private function notice_for(int $instance_id, string $case): string
 	{
@@ -378,6 +531,12 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 			? (string) $this->a_booked_order('-1 day')->get_order_number()
 			: '70000001';
 
+		return $this->notice_for_number($instance_id, $number);
+	}
+
+	/** The checkout's notice, with one of the pickups chosen and this number written. */
+	private function notice_for_number(int $instance_id, string $number): string
+	{
 		$this->a_basket();
 		WC()->session->set('chosen_shipping_methods', array('local_pickup:' . $instance_id));
 		$_POST['billing_order_id'] = $number;

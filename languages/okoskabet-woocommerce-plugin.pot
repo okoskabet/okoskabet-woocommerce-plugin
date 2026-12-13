@@ -591,21 +591,8 @@ msgstr ""
 msgid "Note to the driver (optional)"
 msgstr ""
 
-#: functions/functions.php:447
-msgid ""
-"You can remove one or more of the marked items from your cart to get more "
-"delivery options, or contact us for help."
-msgstr ""
-
 #: functions/functions.php:458
 msgid "No delivery dates available right now"
-msgstr ""
-
-#: functions/functions.php:459
-msgid ""
-"We can't find a delivery date for the products in your cart at this time. "
-"Please contact the shop so we can help you complete the order — sometimes "
-"it's a temporary configuration issue we can resolve quickly."
 msgstr ""
 
 #: functions/functions.php:481 functions/functions.php:3113
@@ -618,14 +605,6 @@ msgstr ""
 
 #: functions/functions.php:483
 msgid "— choose —"
-msgstr ""
-
-#: functions/functions.php:484
-msgid "No pickup locations have been set up. Please contact the shop."
-msgstr ""
-
-#: functions/functions.php:485
-msgid "No pickup dates are available right now. Please contact the shop."
 msgstr ""
 
 #: functions/functions.php:792
@@ -808,18 +787,6 @@ msgstr ""
 
 #: functions/functions.php:1744
 msgid "The customer collects the order in your shop"
-msgstr ""
-
-#: functions/functions.php:2156
-msgid ""
-"That order can no longer take anything more. This is ordered on its own, "
-"with its own delivery."
-msgstr ""
-
-#: functions/functions.php:2157
-msgid ""
-"We cannot find that order number on your email address. This is ordered on "
-"its own, with its own delivery."
 msgstr ""
 
 #. translators: %s: the product's name.
@@ -2294,20 +2261,8 @@ msgstr ""
 msgid "Working…"
 msgstr ""
 
-#: integrations/Split_Checkout.php:1730
-msgid "Could not start split checkout. Please try again."
-msgstr ""
-
-#: integrations/Split_Checkout.php:1731
-msgid "Could not remove the items. Please try again."
-msgstr ""
-
 #: integrations/Split_Checkout.php:1732
 msgid "Choose one of the options first."
-msgstr ""
-
-#: integrations/Split_Checkout.php:1733
-msgid "Could not move that item. Please try again."
 msgstr ""
 
 #: integrations/Split_Checkout.php:1908
@@ -2322,12 +2277,6 @@ msgstr ""
 
 #: integrations/Split_Checkout.php:1937
 msgid "We cannot find a delivery day for your basket"
-msgstr ""
-
-#: integrations/Split_Checkout.php:1939
-msgid ""
-"One or more items in the basket cannot be delivered at the moment. Please go "
-"back to the basket and remove them, or contact the shop."
 msgstr ""
 
 #: integrations/Split_Checkout.php:1944
@@ -2584,18 +2533,6 @@ msgstr ""
 
 #: functions/functions.php
 msgid "Location source"
-msgstr ""
-
-msgid "That order can no longer take anything more, so these goods are not added to its delivery automatically."
-msgstr ""
-
-msgid "We cannot find that order number on your email address. Correct the number, or choose another shipping method."
-msgstr ""
-
-msgid "That order has no delivery to add this to. Choose another shipping method."
-msgstr ""
-
-msgid "This shipping method is for adding to an order you have already placed. Write that order's number in the field for it, or choose another shipping method."
 msgstr ""
 
 #: backend/Settings_Page.php
@@ -2917,12 +2854,6 @@ msgstr ""
 msgid "Saved. Økoskabet has been told."
 msgstr ""
 
-#: functions/engine-subscriptions.php
-#. translators: %s: Økoskabet's code for why not.
-#, php-format
-msgid "That did not work (%s)."
-msgstr ""
-
 #: backend/Settings_Page.php
 msgid "Subscriptions through Økoskabet"
 msgstr ""
@@ -3062,3 +2993,108 @@ msgid "%d product that is shipped has no weight. An order with it on is sent to 
 msgid_plural "%d products that are shipped have no weight. An order with one of them on is sent to Økoskabet without a weight, and the carrier gets the boxes' standard weight instead."
 msgstr[0] ""
 msgstr[1] ""
+
+#, php-format
+msgid "Order number and email address do not match, so this is ordered on its own, with its own delivery and freight. Contact %s if it should go with another order."
+msgstr ""
+
+msgid "This is ordered on its own, with its own delivery and freight."
+msgstr ""
+
+#, php-format
+msgid "Order number and email address do not match. Check both, or contact %s."
+msgstr ""
+
+#, php-format
+msgid "Order %1$s is not delivered by us, so nothing can be added to it here. Choose another shipping method, or contact %2$s."
+msgstr ""
+
+msgid "This shipping method is for adding to an order you have already placed. Write the order number in the field for it, or choose another shipping method."
+msgstr ""
+
+#, php-format
+msgid "The deadline for adding more to order %1$s was %2$s."
+msgstr ""
+
+#, php-format
+msgid "Order %1$s is already %2$s."
+msgstr ""
+
+#, php-format
+msgid "Order %s is cancelled."
+msgstr ""
+
+#, php-format
+msgid "We cannot find the delivery for order %s."
+msgstr ""
+
+#, php-format
+msgid "We cannot see right now whether order %s can take more."
+msgstr ""
+
+#, php-format
+msgid "Order %1$s is cancelled, so the goods cannot be added to it. Contact %2$s."
+msgstr ""
+
+#, php-format
+msgid "The goods therefore do not come with it automatically. Contact %s."
+msgstr ""
+
+#, php-format
+msgid "The goods therefore do not come with that delivery automatically. Contact %s if they should."
+msgstr ""
+
+msgid "l j/n \\a\\t H:i"
+msgstr ""
+
+msgid "packed"
+msgstr ""
+
+msgid "delivered"
+msgstr ""
+
+msgid "sent"
+msgstr ""
+
+msgid "the shop"
+msgstr ""
+
+#, php-format
+msgid "You can remove one or more of the marked items from your cart to get more delivery options, or contact %s for help."
+msgstr ""
+
+#, php-format
+msgid "We cannot find a delivery day for the products in your cart. Contact %s, and they will help you with the order."
+msgstr ""
+
+#, php-format
+msgid "There are no pickup locations to choose right now. Contact %s."
+msgstr ""
+
+#, php-format
+msgid "There are no free pickup days right now. Contact %s."
+msgstr ""
+
+#, php-format
+msgid "Contact %s if you need help."
+msgstr ""
+
+#, php-format
+msgid "%1$s cannot be delivered right now. Remove them from the basket, or contact %2$s."
+msgstr ""
+
+#, php-format
+msgid "One or more items in the basket cannot be delivered right now. Remove them from the basket, or contact %s."
+msgstr ""
+
+#, php-format
+msgid "That did not work. Try again, or contact %s."
+msgstr ""
+
+#, php-format
+msgid "Contact %s if you think it should be."
+msgstr ""
+
+#, php-format
+msgid "Contact %s for other options."
+msgstr ""
