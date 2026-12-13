@@ -2128,7 +2128,7 @@ function oko_addon_parent_order(string $number, string $email): array
 	// the email check because it is theirs too.
 	// Looked up without writing anything. This runs for anyone filling in a
 	// checkout, on every recalculation, before the email has been checked.
-	$order = oko_order_for_reference($number, false);
+	$order = oko_order_for_reference($number, false) ?? oko_order_printing_number($number);
 	if ($order === null) {
 		return $refused('unknown');
 	}
@@ -2158,6 +2158,31 @@ function oko_addon_parent_order(string $number, string $email): array
 	}
 
 	return array('order' => $order, 'reason' => '', 'found' => $order, 'cutoff' => null, 'status' => '');
+}
+
+/**
+ * An order that never went to Økoskabet, by the number it prints.
+ *
+ * oko_order_for_reference() knows only orders that were booked with us, so an
+ * order on the shop's own freight was "unknown" and its customer was told the
+ * number and email did not match when they did. The order is read by its id
+ * and kept only if it prints exactly what was typed, so a numbering plugin's
+ * "#1042" never lands on order id 1042; a scheme that does not carry the id
+ * stays unknown, as before. Read only, like the lookup above.
+ */
+function oko_order_printing_number(string $number): ?\WC_Order
+{
+	$id = (int) preg_replace('/\D+/', '', $number);
+	if ($id <= 0) {
+		return null;
+	}
+
+	$order = wc_get_order($id);
+
+	return $order instanceof \WC_Order && ! $order instanceof \WC_Order_Refund
+		&& (string) $order->get_order_number() === $number
+		? $order
+		: null;
 }
 
 /**

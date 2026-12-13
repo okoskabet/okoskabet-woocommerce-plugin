@@ -366,6 +366,47 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	}
 
 	/** An order of the customer's that has no delivery of ours is not one to ride along with. */
+	/**
+	 * An order on the shop's own freight was never sent to Økoskabet, so it has
+	 * no reference to be found by. Its customer was told the number and email
+	 * did not match, when they did; they are told it is not one of ours
+	 * (found in the full checkout test on :8090, 13 December 2026).
+	 */
+	public function test_an_order_on_the_shops_own_freight_is_not_a_delivery_of_ours(): void
+	{
+		$order = $this->an_order_on_the_shops_own_freight();
+
+		$this->assertSame('not_a_delivery', oko_addon_parent_order((string) $order->get_order_number(), 'kunde@example.com')['reason']);
+		$this->assertSame('unknown', oko_addon_parent_order((string) $order->get_order_number(), 'en-anden@example.com')['reason']);
+
+		$reply = $this->checkout_reply($this->addon_pickup, (string) $order->get_order_number());
+		$this->assert_refused($reply, sprintf(
+			__('Order %1$s is not delivered by us, so nothing can be added to it here. Choose another shipping method, or contact %2$s.', O_TEXTDOMAIN),
+			(string) $order->get_order_number(),
+			self::SHOP
+		));
+	}
+
+	/**
+	 * Found by the number it prints, never by an id that happens to equal what
+	 * was typed: with a numbering plugin those are different orders.
+	 */
+	public function test_an_order_is_not_found_by_an_id_that_is_not_its_number(): void
+	{
+		$order    = $this->an_order_on_the_shops_own_freight();
+		$numbered = static function ($number, $o) {
+			return 'GM' . $o->get_id();
+		};
+		add_filter('woocommerce_order_number', $numbered, 10, 2);
+
+		try {
+			$this->assertSame('unknown', oko_addon_parent_order((string) $order->get_id(), 'kunde@example.com')['reason']);
+			$this->assertSame('not_a_delivery', oko_addon_parent_order('GM' . $order->get_id(), 'kunde@example.com')['reason']);
+		} finally {
+			remove_filter('woocommerce_order_number', $numbered, 10);
+		}
+	}
+
 	public function test_the_ticked_method_on_an_order_without_a_delivery_is_refused(): void
 	{
 		$parent = $this->a_booked_order('+5 days');
@@ -650,6 +691,26 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	}
 
 	/** An earlier order, booked with Økoskabet, delivered on the given day. */
+	/** An order of the customer's that went on the shop's own freight: no reference, no date. */
+	private function an_order_on_the_shops_own_freight(): \WC_Order
+	{
+		$product = new \WC_Product_Simple();
+		$product->set_name('Pærer');
+		$product->set_regular_price('30');
+		$product->save();
+
+		$order = wc_create_order();
+		$order->add_product($product, 1);
+		$shipping = new \WC_Order_Item_Shipping();
+		$shipping->set_method_id('flat_rate');
+		$shipping->set_method_title('Butikkens egen fragt');
+		$order->add_item($shipping);
+		$order->set_billing_email('kunde@example.com');
+		$order->save();
+
+		return $order;
+	}
+
 	private function a_booked_order(string $day): \WC_Order
 	{
 		$product = new \WC_Product_Simple();
