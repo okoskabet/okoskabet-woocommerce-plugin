@@ -415,6 +415,38 @@ class OrderWeightTest extends \Codeception\TestCase\WPTestCase
 	}
 
 	/**
+	 * The count reads the whole catalogue, so it is kept between views of the
+	 * settings page, and forgotten as soon as a product changes.
+	 */
+	public function test_the_count_is_kept_until_a_product_changes(): void
+	{
+		global $wpdb;
+
+		$product = $this->a_product('Uden vægt', '', false);
+		$before  = oko_products_without_weight();
+
+		$queries = $wpdb->num_queries;
+		$this->assertSame($before, oko_products_without_weight());
+		$this->assertLessThanOrEqual(2, $wpdb->num_queries - $queries, 'Kept, not counted again.');
+
+		// Written past WooCommerce, as an import does: kept until it runs out.
+		update_post_meta($product->get_id(), '_weight', '3');
+		$this->assertSame($before['count'], oko_products_without_weight()['count']);
+
+		// Saved in WooCommerce: counted again at once.
+		$product = wc_get_product($product->get_id());
+		$product->set_weight('3');
+		$product->save();
+		$this->assertSame($before['count'] - 1, oko_products_without_weight()['count']);
+
+		// Trashed: gone from the count too.
+		$other = $this->a_product('Også uden vægt', '', false);
+		$with  = oko_products_without_weight()['count'];
+		wp_trash_post($other->get_id());
+		$this->assertSame($with - 1, oko_products_without_weight()['count']);
+	}
+
+	/**
 	 * A Danish shop types "1,5". WooCommerce's own setter turns it into "1.5"
 	 * with the shop's decimal separator, and so does reading a weight written
 	 * straight into the meta; either way it is 1.5 kg.

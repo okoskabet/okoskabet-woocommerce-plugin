@@ -4994,9 +4994,48 @@ function oko_has_weight(\WC_Product $product): bool
  * since a customer buys those, and a variation answers its parent's weight
  * when it has none of its own.
  *
+ * Kept for ten minutes (OKO_UNWEIGHED_TTL), because it reads the whole
+ * catalogue: 960 products were 3,188 queries on every view of the settings
+ * page. Saving, trashing or deleting a product forgets it at once
+ * (oko_forget_products_without_weight()); only a weight written past
+ * WooCommerce — straight into the meta or the database by an import — shows
+ * up to ten minutes late.
+ *
  * @return array{count:int, examples:array<int,array{name:string, edit:string}>} At most five examples.
  */
 function oko_products_without_weight(): array
+{
+	$cached = get_transient(OKO_UNWEIGHED_TRANSIENT);
+	if (is_array($cached) && isset($cached['count'], $cached['examples'])) {
+		return $cached;
+	}
+
+	$counted = oko_count_products_without_weight();
+	set_transient(OKO_UNWEIGHED_TRANSIENT, $counted, OKO_UNWEIGHED_TTL);
+
+	return $counted;
+}
+
+/** The settings page's count of products without a weight, kept for this long. */
+const OKO_UNWEIGHED_TRANSIENT = 'oko_products_without_weight';
+const OKO_UNWEIGHED_TTL       = 10 * MINUTE_IN_SECONDS;
+
+// WordPress cleans a post's cache whenever WooCommerce saves, trashes or
+// deletes a product or a variation, and not for a bare meta write.
+add_action('clean_post_cache', static function ($post_id, $post = null): void {
+	if ($post instanceof \WP_Post && in_array($post->post_type, array('product', 'product_variation'), true)) {
+		oko_forget_products_without_weight();
+	}
+}, 10, 2);
+
+/** A product changed: the next view of the settings page counts again. */
+function oko_forget_products_without_weight(): void
+{
+	delete_transient(OKO_UNWEIGHED_TRANSIENT);
+}
+
+/** @see oko_products_without_weight() — the count itself, uncached. */
+function oko_count_products_without_weight(): array
 {
 	$count    = 0;
 	$examples = array();
