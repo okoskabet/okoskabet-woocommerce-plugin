@@ -426,9 +426,11 @@ class OkoRest extends Base
 		$output_content = \json_decode($body, true);
 
 		$any_dates_left = false;
+		$days_offered   = array(); // Before the shop's rules: what a deadline can be said to have closed.
 		if (is_array($output_content) && !empty($output_content['sheds']) && is_array($output_content['sheds'])) {
 			foreach ($output_content['sheds'] as &$shed) {
 				if (isset($shed['delivery_dates']) && is_array($shed['delivery_dates'])) {
+					$days_offered = array_merge($days_offered, $shed['delivery_dates']);
 					$shed['delivery_dates'] = apply_filters(
 						'okoskabet_filtered_delivery_dates',
 						$shed['delivery_dates'],
@@ -459,7 +461,7 @@ class OkoRest extends Base
 			// In a pre-order the way out is the ordinary order, and the rule
 			// list would be drawn over the hint that says so.
 			if (!$pre_order || empty($hint)) {
-				$explanation = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::explanation_for_cart($product_ids);
+				$explanation = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::explanation_for_cart($product_ids, $days_offered);
 				if (!empty($explanation['has_exceptions'])) {
 					$output_content['exceptions_explanation'] = $explanation;
 				}
@@ -521,7 +523,9 @@ class OkoRest extends Base
 		$body = \wp_remote_retrieve_body($response);
 		$output_content = \json_decode($body, true);
 
+		$days_offered = array(); // Before the shop's rules: what a deadline can be said to have closed.
 		if (is_array($output_content) && !empty($output_content['delivery_dates']) && is_array($output_content['delivery_dates'])) {
+			$days_offered = $output_content['delivery_dates'];
 			$output_content['delivery_dates'] = apply_filters(
 				'okoskabet_filtered_delivery_dates',
 				$output_content['delivery_dates'],
@@ -546,7 +550,7 @@ class OkoRest extends Base
 			// In a pre-order the way out is the ordinary order, and the rule
 			// list would be drawn over the hint that says so.
 			if (!$pre_order || empty($hint)) {
-				$explanation = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::explanation_for_cart($product_ids);
+				$explanation = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::explanation_for_cart($product_ids, $days_offered);
 				if (!empty($explanation['has_exceptions'])) {
 					$output_content['exceptions_explanation'] = $explanation;
 				}
@@ -620,9 +624,11 @@ class OkoRest extends Base
 		$output_content = \json_decode($body, true);
 
 		$any_dates_left = false;
+		$days_offered   = array(); // Before the shop's rules: what a deadline can be said to have closed.
 		if (is_array($output_content) && !empty($output_content['pickup_locations']) && is_array($output_content['pickup_locations'])) {
 			foreach ($output_content['pickup_locations'] as &$location) {
 				if (isset($location['delivery_dates']) && is_array($location['delivery_dates'])) {
+					$days_offered = array_merge($days_offered, $location['delivery_dates']);
 					$location['delivery_dates'] = apply_filters(
 						'okoskabet_filtered_delivery_dates',
 						$location['delivery_dates'],
@@ -653,7 +659,7 @@ class OkoRest extends Base
 			// In a pre-order the way out is the ordinary order, and the rule
 			// list would be drawn over the hint that says so.
 			if (!$pre_order || empty($hint)) {
-				$explanation = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::explanation_for_cart($product_ids);
+				$explanation = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::explanation_for_cart($product_ids, $days_offered);
 				if (!empty($explanation['has_exceptions'])) {
 					$output_content['exceptions_explanation'] = $explanation;
 				}

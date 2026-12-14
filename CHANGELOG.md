@@ -18,6 +18,15 @@ Står en forudbestilling alligevel uden dage, siger datoboksen "Ingen
 forudbestillingsdage", nævner de varer, der ikke kan forudbestilles, og peger
 på "Normal bestilling".
 
+= Kassen siger, hvilken vare der fjerner leveringsdagene =
+
+Når en bestillingsfrist (fx på grønt) har lukket alle de dage, kassen kan vise,
+nævner boksen "Ingen leveringsdage" nu varen og fristen: "Gulerødder — skal
+bestilles senest kl. 09:00 dagen før levering (Grønt)". Fristen nævnes kun,
+når den faktisk har lukket en af de dage, Økoskabet tilbød. Er der ingen
+regel at pege på, står den hidtidige tekst. Med opdelt levering slået til er
+det stadig opdelingen, der forklarer.
+
 ## 1.7.1 - 2026-12-14
 
 = Pluginet fortæller Økoskabet sin version =

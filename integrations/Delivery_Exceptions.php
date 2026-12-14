@@ -1334,26 +1334,12 @@ class Delivery_Exceptions extends Base {
 			return $dates;
 		}
 
-		$deadlines = array();
-		foreach ( $applicable as $rule ) {
-			$deadlines[] = array(
-				'days' => max( 0, (int) ( $rule['days'] ?? 0 ) ),
-				'time' => preg_match( '/^\d{1,2}:\d{2}$/', (string) ( $rule['time'] ?? '' ) ) ? $rule['time'] : '09:00',
-			);
-		}
-
-		return array_values( array_filter( $dates, function ( $date ) use ( $now, $deadlines ): bool {
+		return array_values( array_filter( $dates, function ( $date ) use ( $now, $applicable ): bool {
 			if ( ! is_string( $date ) || $date === '' ) {
 				return false;
 			}
-			foreach ( $deadlines as [ 'days' => $days, 'time' => $time ] ) {
-				try {
-					$cutoff = self::wp_datetime( $date . ' ' . $time );
-				} catch ( \Exception $e ) {
-					continue; // unparseable — this rule can't constrain the date.
-				}
-				$cutoff->modify( sprintf( '-%d days', $days ) );
-				if ( $now > $cutoff ) {
+			foreach ( $applicable as $rule ) {
+				if ( self::cutoff_passed( $rule, $date, $now ) ) {
 					return false; // this rule's deadline has passed.
 				}
 			}
@@ -1452,19 +1438,67 @@ class Delivery_Exceptions extends Base {
 		return array( 'mode' => $mode, 'value' => min( $candidates ) );
 	}
 
+	/** A cutoff rule's lead time in days and its time of day, as stored. */
+	private static function cutoff_terms( array $rule ): array {
+		return array(
+			'days' => max( 0, (int) ( $rule['days'] ?? 0 ) ),
+			'time' => preg_match( '/^\d{1,2}:\d{2}$/', (string) ( $rule['time'] ?? '' ) ) ? (string) $rule['time'] : '09:00',
+		);
+	}
+
+	/** Whether ordering for delivery on $date closed under this rule before $now. */
+	private static function cutoff_passed( array $rule, string $date, \DateTimeInterface $now ): bool {
+		[ 'days' => $days, 'time' => $time ] = self::cutoff_terms( $rule );
+		try {
+			$cutoff = self::wp_datetime( $date . ' ' . $time );
+		} catch ( \Exception $e ) {
+			return false; // unparseable — this rule can't constrain the date.
+		}
+		$cutoff->modify( sprintf( '-%d days', $days ) );
+
+		return $now > $cutoff;
+	}
+
+	/**
+	 * A cutoff rule in the customer's words: "must be ordered by 09:00 the day
+	 * before delivery (Fresh produce)".
+	 */
+	private static function describe_cutoff( array $rule ): string {
+		[ 'days' => $days, 'time' => $time ] = self::cutoff_terms( $rule );
+		if ( $days === 0 ) {
+			$when = __( 'on the day of delivery', O_TEXTDOMAIN );
+		} elseif ( $days === 1 ) {
+			$when = __( 'the day before delivery', O_TEXTDOMAIN );
+		} else {
+			/* translators: %d: number of days, always 2 or more. */
+			$when = sprintf( __( '%d days before delivery', O_TEXTDOMAIN ), $days );
+		}
+		/* translators: 1: time of day, e.g. "09:00", 2: when, e.g. "the day before delivery". */
+		$text  = sprintf( __( 'must be ordered by %1$s %2$s', O_TEXTDOMAIN ), $time, $when );
+		$label = trim( (string) ( $rule['label'] ?? '' ) );
+
+		return $label === '' ? $text : $text . ' (' . $label . ')';
+	}
+
 	/**
 	 * Build a human-readable explanation of which exception rules apply to
 	 * which cart products. Used by the REST endpoints to surface a clearer
 	 * "no available dates" message when the filter eliminates all dates.
 	 *
-	 * @param int[] $product_ids
+	 * An order deadline is named only when it is what closed days: when one of
+	 * the days Økoskabet offered ($days_offered, before the shop's rules) is
+	 * past that rule's deadline. A deadline that took nothing is not the
+	 * reason, and saying so would send the customer after the wrong item.
+	 *
+	 * @param int[]    $product_ids
+	 * @param string[] $days_offered The days Økoskabet offered, unfiltered.
 	 * @return array{
 	 *   has_exceptions: bool,
 	 *   product_rules: array<int, array{product_id:int, product_name:string, rules:array<int,string>}>,
 	 *   summary: string
 	 * }
 	 */
-	public static function explanation_for_cart( array $product_ids ): array {
+	public static function explanation_for_cart( array $product_ids, array $days_offered = array() ): array {
 		$product_ids = array_values( array_filter( array_map( 'intval', $product_ids ), function ( $i ) { return $i > 0; } ) );
 		$out = array(
 			'has_exceptions' => false,
@@ -1513,9 +1547,41 @@ class Delivery_Exceptions extends Base {
 			);
 		}
 
+		// The deadlines that closed at least one offered day. Same rules as
+		// apply_cutoff(): enabled, and naming categories or tags.
+		$closing_cutoffs = array();
+		if ( ! empty( $config['cutoff_enabled'] ) && ! empty( $days_offered ) ) {
+			try {
+				$now = self::wp_datetime( 'now' );
+			} catch ( \Exception $e ) {
+				$now = null;
+			}
+			foreach ( (array) ( $config['cutoff_rules'] ?? array() ) as $rule ) {
+				if ( $now === null || empty( $rule['enabled'] ) || ( empty( $rule['categories'] ) && empty( $rule['tags'] ) ) ) {
+					continue;
+				}
+				foreach ( $days_offered as $day ) {
+					if ( is_string( $day ) && $day !== '' && self::cutoff_passed( $rule, $day, $now ) ) {
+						$closing_cutoffs[] = $rule;
+						break;
+					}
+				}
+			}
+		}
+		$only_deadlines = true; // Until a rule of another kind turns up.
+
 		// Helper: which rule families apply to this single product?
-		$inspect_product = function ( $cat_ids, $tag_ids ) use ( $config ) {
+		$inspect_product = function ( $cat_ids, $tag_ids ) use ( $config, $closing_cutoffs, &$only_deadlines ) {
 			$descriptions = array();
+
+			// Order deadlines first: they are the commonest reason, and the one
+			// a customer can least guess at ("it is the vegetables").
+			foreach ( $closing_cutoffs as $rule ) {
+				if ( self::rule_matches_terms( $rule, $cat_ids, $tag_ids ) ) {
+					$descriptions[] = self::describe_cutoff( $rule );
+				}
+			}
+			$deadlines = count( $descriptions );
 
 			// Weekdays
 			if ( ! empty( $config['weekdays_enabled'] ) ) {
@@ -1568,6 +1634,10 @@ class Delivery_Exceptions extends Base {
 				}
 			}
 
+			if ( count( $descriptions ) > $deadlines ) {
+				$only_deadlines = false;
+			}
+
 			return $descriptions;
 		};
 
@@ -1591,7 +1661,9 @@ class Delivery_Exceptions extends Base {
 
 		// One-line summary used by the frontend headline.
 		if ( $any ) {
-			$out['summary'] = __( 'The items in your cart have conflicting delivery rules, so no single date works for all of them. See below.', O_TEXTDOMAIN )
+			$out['summary'] = ( $only_deadlines
+				? __( 'The order deadline has passed for every delivery day we can show right now, because of these items in your basket.', O_TEXTDOMAIN )
+				: __( 'The items in your cart have conflicting delivery rules, so no single date works for all of them. See below.', O_TEXTDOMAIN ) )
 				. ' ' . sprintf(
 					/* translators: %s: the shop's name. */
 					__( 'Contact %s if you need help.', O_TEXTDOMAIN ),
