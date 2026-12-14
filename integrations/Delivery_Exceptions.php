@@ -1591,7 +1591,12 @@ class Delivery_Exceptions extends Base {
 
 		// One-line summary used by the frontend headline.
 		if ( $any ) {
-			$out['summary'] = __( 'The items in your cart have conflicting delivery rules, so no single date works for all of them. See below.', O_TEXTDOMAIN );
+			$out['summary'] = __( 'The items in your cart have conflicting delivery rules, so no single date works for all of them. See below.', O_TEXTDOMAIN )
+				. ' ' . sprintf(
+					/* translators: %s: the shop's name. */
+					__( 'Contact %s if you need help.', O_TEXTDOMAIN ),
+					oko_shop_name()
+				);
 		}
 
 		return $out;

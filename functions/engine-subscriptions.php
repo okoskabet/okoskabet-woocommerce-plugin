@@ -455,7 +455,14 @@ function oko_engine_validate_add_to_cart($passed, $product_id)
 
 	if (! oko_engine_product_takes_subscription(wc_get_product((int) $product_id))
 		|| ! isset(oko_engine_offer(oko_engine_product_merchant((int) $product_id))['rhythms'][$rhythm])) {
-		wc_add_notice(__('This product cannot be bought as a subscription with that rhythm.', O_TEXTDOMAIN), 'error');
+		wc_add_notice(
+			__('This product cannot be bought as a subscription with that rhythm.', O_TEXTDOMAIN) . ' ' . sprintf(
+				/* translators: %s: the shop's name. */
+				__('Contact %s if you think it should be.', O_TEXTDOMAIN),
+				oko_shop_name()
+			),
+			'error'
+		);
 		return false;
 	}
 
@@ -632,6 +639,10 @@ function oko_engine_check_cart_rhythms(): void
 				/* translators: %s: the rhythm, e.g. "every 2 weeks". */
 				__('A subscription %s can no longer be chosen. Remove the product and add it again with another rhythm.', O_TEXTDOMAIN),
 				oko_engine_rhythm_label($rhythm) ?: $rhythm
+			) . ' ' . sprintf(
+				/* translators: %s: the shop's name. */
+				__('Contact %s for other options.', O_TEXTDOMAIN),
+				oko_shop_name()
 			), 'error');
 		}
 	}
@@ -1463,11 +1474,21 @@ function oko_engine_account_action(int $user_id, int $id, array $posted): void
 
 	[$method, $path, $body] = $calls[$do];
 	$error                  = oko_engine_request($merchant, $method, $path, $body)['error'];
+
+	// Økoskabet's code is for us, not for the customer: it goes in the log,
+	// and the customer is told who to ask.
+	if ($error !== '') {
+		error_log(sprintf('okoskabet_woocommerce_plugin: subscription %s %s refused: %s', $do, (string) $id, $error));
+	}
+
 	wc_add_notice(
 		$error === ''
 			? __('Saved. Økoskabet has been told.', O_TEXTDOMAIN)
-			/* translators: %s: Økoskabet's code for why not. */
-			: sprintf(__('That did not work (%s).', O_TEXTDOMAIN), $error),
+			: sprintf(
+				/* translators: %s: the shop's name. */
+				__('That did not work. Try again, or contact %s.', O_TEXTDOMAIN),
+				oko_shop_name()
+			),
 		$error === '' ? 'success' : 'error'
 	);
 }

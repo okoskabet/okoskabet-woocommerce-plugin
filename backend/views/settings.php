@@ -133,6 +133,39 @@ if ( class_exists( '\\okoskabet_woocommerce_plugin\\Integrations\\Merchants' ) )
 		);
 	}
 
+	// What keeps orders from carrying their weight to the carrier: one
+	// product without a weight on an order sends none for it at all
+	// (oko_goods_weight_g()), so the shop is told which ones to weigh.
+	$oko_unweighed = oko_products_without_weight();
+	if ( $oko_unweighed['count'] > 0 ) {
+		$oko_unweighed_list = '';
+		foreach ( $oko_unweighed['examples'] as $oko_example ) {
+			$oko_unweighed_list .= '<li><a href="' . esc_url( $oko_example['edit'] ) . '">' . esc_html( $oko_example['name'] ) . '</a></li>';
+		}
+
+		$cmb->add_field(
+			array(
+				'name' => __('Product weights', O_TEXTDOMAIN),
+				'id'   => '_oko_products_without_weight',
+				'type' => 'title',
+				'desc' => '<span class="oko-unweighed" data-count="' . (int) $oko_unweighed['count'] . '">'
+					. esc_html(
+						sprintf(
+							/* translators: %d: how many products that are shipped have no weight */
+							_n(
+								'%d product that is shipped has no weight. An order with it on is sent to Økoskabet without a weight, and the carrier gets the boxes\' standard weight instead.',
+								'%d products that are shipped have no weight. An order with one of them on is sent to Økoskabet without a weight, and the carrier gets the boxes\' standard weight instead.',
+								$oko_unweighed['count'],
+								O_TEXTDOMAIN
+							),
+							$oko_unweighed['count']
+						)
+					)
+					. '</span><ul class="oko-unweighed-examples">' . $oko_unweighed_list . '</ul>',
+			)
+		);
+	}
+
 	// Delivery location options settings
 	$cmb->add_field(
 		array(
