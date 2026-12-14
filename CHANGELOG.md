@@ -2,13 +2,58 @@
 
 All notable changes to the Økoskabet WooCommerce Plugin will be documented in this file.
 
-## Ikke udgivet
+## 1.7.1 - 2026-12-14
 
 = Pluginet fortæller Økoskabet sin version =
 
 Pluginet sender nu sin egen version og butikkens WordPress- og
 WooCommerce-version med hvert kald til Økoskabet, så Økoskabet kan se, hvilken
 pluginversion hver butik kører. Der sendes kun versionsnumre.
+
+= Tillæg går igennem efter fristen på butikkens egen metode =
+
+1.7.0 afviste butikkens egen tillægsmetode, også når kundens tidligere ordre
+fandtes, men ikke længere kunne tage mere. Kunderne kunne derfor ikke bestille
+på metoden, når leveringen var tæt på. Nu går ordren igennem som i 1.6.0, når
+fristen er passeret, når ordren allerede er pakket, sendt eller leveret, når
+den er annulleret, når Økoskabet ikke kender leveringen, og når Økoskabet ikke
+kunne spørges. Ordren lægges ikke på den tidligere levering, og intet sendes
+til Økoskabet; butikken håndterer den som den ordre, den er. En tidligere
+ordre med leveringsdato, som aldrig blev booket hos Økoskabet (afventer
+betaling eller fejlet booking), går også igennem på den måde.
+
+Afvises stadig: tomt nummer, ukendt nummer eller forkert mail, et tillægs eget
+ordrenummer (kunden skriver den første ordres nummer), og en ordre, der blev
+sendt med butikkens egen fragt. Den sidste får nu sin egen tekst, »Ordre … bliver
+ikke leveret af os, så der kan ikke lægges noget til den her«, i stedet for at
+nummer og mail ikke passer sammen.
+
+= Kassen siger hvorfor, og hvem kunden skal kontakte =
+
+Kassen siger nu, hvorfor et tillæg ikke kommer med på den tidligere levering:
+fristen med dag og klokkeslæt, at ordren er pakket, sendt eller leveret, at
+den er annulleret, at leveringen ikke findes hos Økoskabet, eller at Økoskabet
+ikke kunne spørges. Årsagen siges kun, når nummer og mail passer; ellers
+står der »Ordrenummer og mailadresse passer ikke sammen. Tjek begge, eller
+kontakt {butik}.«, ens for et ukendt nummer og en anden kundes nummer.
+
+Beskederne i kassen siger nu »kontakt {butik}« i stedet for »kontakt
+butikken« eller »kontakt os«. Det gælder også, når der ingen leveringsdage er,
+når varer ikke kan leveres sammen, ved opdelt levering og ved abonnementer.
+{butik} er sidens navn i WordPress, ellers »butikken«. To afvisninger, der stod
+på engelsk for danske kunder (hjemmelevering uden dato, butiksafhentning uden
+sted eller dato), er oversat. Når Økoskabet afviser en handling på et
+abonnement under Min konto, ser kunden kun, hvem de skal kontakte; Økoskabets
+fejlkode skrives i loggen.
+
+= Ordrevægt: alle eller ingen =
+
+En ordre sendes kun med vægt til Økoskabet, når alle varer, der sendes, har en
+vægt. Mangler én, sendes ordren uden vægt, og fragtfirmaet bruger kassernes
+standardvægt, så en for lav vægt aldrig når fragtfirmaet. Indstillingssiden
+viser under »Varevægte«, hvor mange varer der sendes uden vægt, med op til fem
+af dem som links. Tallet gemmes i ti minutter og tælles forfra, så snart en
+vare gemmes, lægges i papirkurven eller slettes.
 
 ## 1.7.0 - 2026-12-08
 
