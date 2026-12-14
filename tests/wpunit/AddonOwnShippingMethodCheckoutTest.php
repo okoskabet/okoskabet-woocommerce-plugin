@@ -418,6 +418,43 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	}
 
 	/**
+	 * An earlier order with a delivery date that never reached Økoskabet —
+	 * waiting for payment, or a booking that failed — goes through on the
+	 * shop's method as "not at Økoskabet": its own order at the method's
+	 * price, linked to nothing, nothing sent. In 1.7.0 it was refused as
+	 * unknown. Marc's word on #115, 14 December 2026: let it go through.
+	 */
+	public function test_an_earlier_order_never_booked_goes_through_on_its_own(): void
+	{
+		$product = new \WC_Product_Simple();
+		$product->set_name('Kartofler');
+		$product->set_regular_price('30');
+		$product->save();
+
+		$earlier = wc_create_order();
+		$earlier->add_product($product, 1);
+		$shipping = new \WC_Order_Item_Shipping();
+		$shipping->set_method_id('hey_okoskabet_shipping_home');
+		$shipping->set_method_title('Økoskabet');
+		$earlier->add_item($shipping);
+		$earlier->set_billing_email('kunde@example.com');
+		$earlier->update_meta_data('_billing_okoskabet_delivery_date', gmdate('Y-m-d', strtotime('+5 days')));
+		$earlier->set_status('pending');
+		$earlier->save();
+		$this->shipment_code = 404;
+
+		$number = (string) $earlier->get_order_number();
+		$this->assertSame('not_at_okoskabet', oko_addon_parent_order($number, 'kunde@example.com')['reason']);
+
+		$notice = $this->notice_for_number($this->addon_pickup, $number);
+		$this->assertStringContainsString(esc_html(sprintf(__('We cannot find the delivery for order %s.', O_TEXTDOMAIN), $number)), $notice);
+
+		$order = $this->checkout_posting($this->addon_pickup, $number);
+		$this->assertSame(0.0, (float) $order->get_shipping_total(), 'The shop\'s own method, at its own price.');
+		$this->assert_the_shops_own($order, $earlier);
+	}
+
+	/**
 	 * Late is full freight on Økoskabet's methods. Only an order that can take
 	 * more rides along for nothing; one that was found but cannot (too late,
 	 * sent, cancelled) is the shop's ordinary price, which the checkout has
