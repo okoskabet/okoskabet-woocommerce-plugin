@@ -2169,6 +2169,12 @@ function oko_addon_parent_order(string $number, string $email): array
  * and kept only if it prints exactly what was typed, so a numbering plugin's
  * "#1042" never lands on order id 1042; a scheme that does not carry the id
  * stays unknown, as before. Read only, like the lookup above.
+ *
+ * Never an addition, which oko_order_for_reference() passes over too: its
+ * goods went onto another order's delivery, and Økoskabet does not know it
+ * under its own number. Found here it would answer "not at Økoskabet" and go
+ * through at the addition's price, linked to nothing, while the order it
+ * belongs to is still open. Its customer writes that order's number instead.
  */
 function oko_order_printing_number(string $number): ?\WC_Order
 {
@@ -2181,6 +2187,7 @@ function oko_order_printing_number(string $number): ?\WC_Order
 
 	return $order instanceof \WC_Order && ! $order instanceof \WC_Order_Refund
 		&& (string) $order->get_order_number() === $number
+		&& (string) $order->get_meta(OKO_ADDON_PARENT_ID_META, true) === ''
 		? $order
 		: null;
 }

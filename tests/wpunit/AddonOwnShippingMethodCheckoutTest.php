@@ -388,6 +388,61 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	}
 
 	/**
+	 * An addition is never found by its own number. Its goods went onto the
+	 * earlier order's delivery, and Økoskabet does not know it under a number
+	 * of its own, so found here it would answer "not at Økoskabet" and go
+	 * through at the addition's price on a delivery nobody makes, while the
+	 * real order is still open (the mill on #115, 14 December 2026). It is
+	 * unknown, as in 1.7.0; the customer writes the first order's number.
+	 */
+	public function test_an_additions_own_number_is_unknown(): void
+	{
+		$parent   = $this->a_booked_order('+5 days');
+		$addition = $this->checkout_posting($this->addon_pickup, (string) $parent->get_order_number());
+		$this->assertSame((string) $parent->get_id(), (string) $addition->get_meta(OKO_ADDON_PARENT_ID_META, true));
+		$this->writes = array();
+
+		// Økoskabet knows the earlier order, not the addition.
+		$this->shipment_code = 404;
+		$number              = (string) $addition->get_order_number();
+		$this->assertSame('unknown', oko_addon_parent_order($number, 'kunde@example.com')['reason']);
+
+		$orders_before = count(wc_get_orders(array('limit' => -1, 'return' => 'ids')));
+		$this->assert_refused($this->checkout_reply($this->addon_pickup, $number), self::no_match());
+		$this->assertCount($orders_before, wc_get_orders(array('limit' => -1, 'return' => 'ids')), 'No order made.');
+		$this->assertSame(array(), $this->writes, 'Nothing sent to Økoskabet.');
+
+		// The earlier order still takes more, by its own number.
+		$this->shipment_code = 200;
+		$this->assertSame($parent->get_id(), oko_addon_parent_order((string) $parent->get_order_number(), 'kunde@example.com')['order']->get_id());
+	}
+
+	/**
+	 * Late is full freight on Økoskabet's methods. Only an order that can take
+	 * more rides along for nothing; one that was found but cannot (too late,
+	 * sent, cancelled) is the shop's ordinary price, which the checkout has
+	 * just told the customer.
+	 */
+	public function test_on_our_methods_too_late_costs_the_full_freight(): void
+	{
+		$late = $this->a_booked_order('-1 day');
+		$open = $this->a_booked_order('+5 days');
+		$_POST['billing_email'] = 'kunde@example.com';
+
+		$cost = function (string $number): float {
+			$_POST['billing_order_id'] = $number;
+			$rate = new \WC_Shipping_Rate('hey_okoskabet_shipping_home', 'Økoskabet', 49, array(), 'hey_okoskabet_shipping_home');
+			$out  = oko_addon_rides_along_for_free(array($rate->get_id() => $rate), array());
+
+			return (float) reset($out)->get_cost();
+		};
+
+		$this->assertNotNull(oko_addon_parent_order((string) $late->get_order_number(), 'kunde@example.com')['found'], 'Found, so the two fields differ.');
+		$this->assertSame(49.0, $cost((string) $late->get_order_number()), 'Too late: the full freight.');
+		$this->assertSame(0.0, $cost((string) $open->get_order_number()), 'On time: along for nothing.');
+	}
+
+	/**
 	 * Found by the number it prints, never by an id that happens to equal what
 	 * was typed: with a numbering plugin those are different orders.
 	 */
