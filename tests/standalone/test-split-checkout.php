@@ -1137,6 +1137,9 @@ it( 'still splits a basket holding something that must never be held', function 
 	// that by itself — which is how this test used to pass without the list
 	// being set at all.
 	oko_split_pre_order_shop( 3, array( 'no_pre_order_categories' => array( OKO_SPLIT_CAT_WED ) ) );
+	// Split checkout on: without it the pre-order is not offered to this
+	// basket at all (oko_cart_can_pre_order()), and there is nothing to split.
+	$GLOBALS['oko_test_settings']['_split_checkout_enabled'] = 'on';
 	oko_test_set_cart( array( 'a' => OKO_SPLIT_ICE, 'b' => OKO_SPLIT_PAK_CHOI ) );
 	oko_test_set_pre_order( true );
 

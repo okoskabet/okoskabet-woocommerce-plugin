@@ -617,12 +617,9 @@ function oko_render_delivery_ui(string $context = 'table'): void
 		echo '<div class="okoskabet-delivery-mount"></div>';
 	}
 
-	// The way into a pre-order, and back out of it — only for a cart holding
-	// something that can be pre-ordered.
-	if (
-		class_exists('\\okoskabet_woocommerce_plugin\\Integrations\\Delivery_Exceptions')
-		&& \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::cart_has_pre_order_days($product_ids)
-	) {
+	// The way into a pre-order, and back out of it — only for a cart that can
+	// actually be pre-ordered (see oko_cart_can_pre_order()).
+	if (oko_cart_can_pre_order()) {
 		// Both choices side by side, the current one marked with the theme's
 		// primary button style — but only choices the basket actually has. A
 		// basket held to a date further ahead than the ordinary delivery days
@@ -1202,6 +1199,16 @@ function oko_print_checkout_layout_script(string $separate_label): void
 	var shipping=document.querySelector('tr.woocommerce-shipping-totals, tr.shipping');
 	var th=shipping&&shipping.querySelector(':scope > th');
 	var field=document.getElementById('billing_okoskabet_pre_order');
+	// A pre-order this basket can no longer have: the row with the buttons is
+	// not drawn (oko_cart_can_pre_order()), typically once the address came in
+	// and showed no pre-order day for it. Leave the pre-order with the button,
+	// or the date picker keeps asking for pre-order days and finds none.
+	if(field&&field.value==='1'&&!document.querySelector('.okoskabet-pre-order-row')){
+		field.value='';
+		var stale=document.getElementById('billing_okoskabet_delivery_date');
+		if(stale){stale.value='';}
+		if(window.jQuery){window.jQuery(document.body).trigger('update_checkout');}
+	}
 	document.cookie='okoskabet_pre_order='+(field&&field.value==='1'?'1':'')+';path=/;SameSite=Lax';
 
 	var choice=document.querySelector('.okoskabet-pre-order-row .okoskabet-order-type');
@@ -3791,10 +3798,19 @@ function oko_pre_order_checkout_requested(): bool
 }
 
 /**
- * Whether anything in the basket could be pre-ordered at all.
+ * Whether the basket could be pre-ordered at all.
  *
  * The gate on the whole idea: with nothing to hold, a pre-order is not a state
- * the customer can be in, however they arrived.
+ * the customer can be in, however they arrived — and the button into it is not
+ * offered. "Something here has a pre-order window" is not enough on its own.
+ * A basket that also holds goods the shop will not hold has no pre-order day
+ * the whole of it can share, and a home delivery whose pre-order days all fall
+ * away for this address has none either. Offering the button there led to an
+ * empty date list and "contact the shop" (Gaardmester, 13–14/12-2026).
+ *
+ * With split checkout on, the split decides: its banner moves the goods that
+ * cannot wait into an ordinary delivery, and it needs the pre-order to exist
+ * while it does.
  */
 function oko_cart_can_pre_order(): bool
 {
@@ -3804,7 +3820,40 @@ function oko_cart_can_pre_order(): bool
 
 	$product_ids = oko_cart_product_ids();
 
-	return \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::cart_has_pre_order_days($product_ids);
+	if (! \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::cart_has_pre_order_days($product_ids)) {
+		return false;
+	}
+
+	if (
+		class_exists('\\okoskabet_woocommerce_plugin\\Integrations\\Split_Checkout')
+		&& \okoskabet_woocommerce_plugin\Integrations\Split_Checkout::is_feature_enabled()
+	) {
+		return true;
+	}
+
+	if (\okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::cart_has_goods_that_cannot_wait($product_ids)) {
+		return false;
+	}
+
+	// Asked of Økoskabet only for a home delivery, the one kind whose days the
+	// address decides. Null — no postcode yet, Økoskabet unreachable — is not
+	// "no days", and keeps the button.
+	return ! (oko_home_delivery_chosen() && oko_pre_order_cart_has_date() === false);
+}
+
+/** Whether the customer has home delivery chosen right now. */
+function oko_home_delivery_chosen(): bool
+{
+	if (! function_exists('WC') || ! WC()->session) {
+		return false;
+	}
+	foreach ((array) WC()->session->get('chosen_shipping_methods', array()) as $rate_id) {
+		if (is_string($rate_id) && strpos($rate_id, 'hey_okoskabet_shipping_home') === 0) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 /**

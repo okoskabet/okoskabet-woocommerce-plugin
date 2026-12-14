@@ -192,7 +192,7 @@ function wp_get_post_terms( $post_id, $taxonomy, $args = array() ) {
 
 function get_post( $id ) {
 	$product = $GLOBALS['oko_test_products'][ (int) $id ] ?? null;
-	return $product === null ? null : (object) array( 'post_title' => $product['name'] );
+	return $product === null ? null : (object) array( 'post_title' => $product['name'], 'post_type' => 'product', 'post_status' => 'publish' );
 }
 
 // ---------------------------------------------------------------------------
@@ -565,7 +565,16 @@ function oko_cart_can_pre_order(): bool {
 		}
 	}
 
-	return \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::cart_has_pre_order_days( $product_ids );
+	if ( ! \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::cart_has_pre_order_days( $product_ids ) ) {
+		return false;
+	}
+	if ( \okoskabet_woocommerce_plugin\Integrations\Split_Checkout::is_feature_enabled() ) {
+		return true;
+	}
+
+	// The real one also asks Økoskabet for a home delivery's pre-order days;
+	// that half needs the REST route and is covered in wpunit, not here.
+	return ! \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::cart_has_goods_that_cannot_wait( $product_ids );
 }
 
 function oko_checkout_url_for_mode( bool $pre_order ): string {

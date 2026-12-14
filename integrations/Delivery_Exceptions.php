@@ -2192,13 +2192,22 @@ class Delivery_Exceptions extends Base {
 	 * they read "no dates available, please contact the shop" while the button
 	 * that solves it sits right above the message.
 	 *
-	 * Empty when the basket has nothing to pre-order, or when the customer is
-	 * already looking at the pre-order days.
+	 * And the other way round: a customer in a pre-order with no pre-order day
+	 * left is told to go back to an ordinary order, and which goods kept the
+	 * pre-order empty when it was those — not "contact the shop, it must be a
+	 * configuration error" (Gaardmester, 13–14/12-2026).
+	 *
+	 * Empty when the basket has nothing to pre-order, and in a pre-order when
+	 * there is no ordinary order to go back to either.
 	 *
 	 * @param int[] $product_ids
 	 * @return array{heading:string,body:string}|array{}
 	 */
 	public static function pre_order_hint_for_cart( array $product_ids, bool $pre_order ): array {
+		if ( $pre_order ) {
+			return self::cart_is_pre_order_only( $product_ids ) ? array() : self::no_pre_order_day_hint( $product_ids );
+		}
+
 		// Only when the whole basket is a pre-order. A basket where some of it
 		// could travel on an ordinary day is the split checkout's story, and
 		// its banner tells it better than a line in the date box would.
@@ -2213,6 +2222,50 @@ class Delivery_Exceptions extends Base {
 				__( 'They are delivered on a fixed day further ahead than the ordinary delivery days. Press "%s" above to see the date.', O_TEXTDOMAIN ),
 				self::pre_order_label()
 			),
+		);
+	}
+
+	/**
+	 * What a pre-order with no day left says: go back to an ordinary order,
+	 * naming the goods the shop will not hold when they are what emptied it.
+	 *
+	 * @param int[] $product_ids
+	 * @return array{heading:string,body:string}
+	 */
+	private static function no_pre_order_day_hint( array $product_ids ): array {
+		$fresh = array();
+		foreach ( array_unique( array_map( 'intval', $product_ids ) ) as $pid ) {
+			if ( ! self::cart_has_goods_that_cannot_wait( array( $pid ) ) ) {
+				continue;
+			}
+			// Published products only: the ids come from a public route, as in
+			// explanation_for_cart().
+			$post = get_post( $pid );
+			if ( $post && $post->post_type === 'product' && $post->post_status === 'publish' && $post->post_title !== '' ) {
+				$fresh[] = $post->post_title;
+			}
+		}
+
+		$normal = self::normal_order_label();
+		if ( ! empty( $fresh ) ) {
+			$names = class_exists( Split_Checkout::class ) ? Split_Checkout::format_name_list( $fresh ) : implode( ', ', $fresh );
+			$body  = sprintf(
+				/* translators: 1: the items, e.g. "Milk and Bread", 2: the shop's wording for the ordinary-order button. */
+				__( '%1$s cannot be pre-ordered. Press "%2$s" above to see the ordinary delivery days, or remove them from the basket.', O_TEXTDOMAIN ),
+				$names,
+				$normal
+			);
+		} else {
+			$body = sprintf(
+				/* translators: %s: the shop's wording for the ordinary-order button, e.g. "Normal order". */
+				__( 'The items in your basket have no pre-order day right now. Press "%s" above to see the ordinary delivery days.', O_TEXTDOMAIN ),
+				$normal
+			);
+		}
+
+		return array(
+			'heading' => __( 'No pre-order days', O_TEXTDOMAIN ),
+			'body'    => $body,
 		);
 	}
 

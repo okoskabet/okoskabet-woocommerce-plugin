@@ -3098,3 +3098,14 @@ msgstr ""
 #, php-format
 msgid "Contact %s for other options."
 msgstr ""
+
+msgid "No pre-order days"
+msgstr ""
+
+#. translators: 1: the items, e.g. "Milk and Bread", 2: the shop's wording for the ordinary-order button.
+msgid "%1$s cannot be pre-ordered. Press \"%2$s\" above to see the ordinary delivery days, or remove them from the basket."
+msgstr ""
+
+#. translators: %s: the shop's wording for the ordinary-order button, e.g. "Normal order".
+msgid "The items in your basket have no pre-order day right now. Press \"%s\" above to see the ordinary delivery days."
+msgstr ""

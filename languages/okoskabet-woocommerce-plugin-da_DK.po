@@ -2466,3 +2466,14 @@ msgstr "Vælg en leveringsdato, før du bestiller."
 
 msgid "Please select a pickup location and a pickup date before submitting the order."
 msgstr "Vælg et afhentningssted og en afhentningsdato, før du bestiller."
+
+msgid "No pre-order days"
+msgstr "Ingen forudbestillingsdage"
+
+#. translators: 1: the items, e.g. "Milk and Bread", 2: the shop's wording for the ordinary-order button.
+msgid "%1$s cannot be pre-ordered. Press \"%2$s\" above to see the ordinary delivery days, or remove them from the basket."
+msgstr "%1$s kan ikke forudbestilles. Tryk på \"%2$s\" ovenfor for at se de almindelige leveringsdage, eller tag dem ud af kurven."
+
+#. translators: %s: the shop's wording for the ordinary-order button, e.g. "Normal order".
+msgid "The items in your basket have no pre-order day right now. Press \"%s\" above to see the ordinary delivery days."
+msgstr "Varerne i din kurv har ingen forudbestillingsdage lige nu. Tryk på \"%s\" ovenfor for at se de almindelige leveringsdage."

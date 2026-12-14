@@ -449,18 +449,20 @@ class OkoRest extends Base
 			&& !empty($product_ids)
 			&& class_exists('\\okoskabet_woocommerce_plugin\\Integrations\\Delivery_Exceptions')
 		) {
-			$explanation = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::explanation_for_cart($product_ids);
-			if (!empty($explanation['has_exceptions'])) {
-				$output_content['exceptions_explanation'] = $explanation;
-			}
-			// Nothing left to pick, but the basket can be pre-ordered: say so,
-			// rather than leaving the customer with "contact the shop".
-			$hint = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::pre_order_hint_for_cart(
-				$product_ids,
-				self::is_pre_order_request($request)
-			);
+			// Nothing left to pick, but the other kind of order has days: say
+			// so, rather than leaving the customer with "contact the shop".
+			$pre_order = self::is_pre_order_request($request);
+			$hint      = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::pre_order_hint_for_cart($product_ids, $pre_order);
 			if (!empty($hint)) {
 				$output_content['pre_order_hint'] = $hint;
+			}
+			// In a pre-order the way out is the ordinary order, and the rule
+			// list would be drawn over the hint that says so.
+			if (!$pre_order || empty($hint)) {
+				$explanation = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::explanation_for_cart($product_ids);
+				if (!empty($explanation['has_exceptions'])) {
+					$output_content['exceptions_explanation'] = $explanation;
+				}
 			}
 		}
 
@@ -534,18 +536,20 @@ class OkoRest extends Base
 			&& ! empty($product_ids)
 			&& class_exists('\\okoskabet_woocommerce_plugin\\Integrations\\Delivery_Exceptions')
 		) {
-			$explanation = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::explanation_for_cart($product_ids);
-			if (!empty($explanation['has_exceptions'])) {
-				$output_content['exceptions_explanation'] = $explanation;
-			}
-			// Nothing left to pick, but the basket can be pre-ordered: say so,
-			// rather than leaving the customer with "contact the shop".
-			$hint = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::pre_order_hint_for_cart(
-				$product_ids,
-				self::is_pre_order_request($request)
-			);
+			// Nothing left to pick, but the other kind of order has days: say
+			// so, rather than leaving the customer with "contact the shop".
+			$pre_order = self::is_pre_order_request($request);
+			$hint      = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::pre_order_hint_for_cart($product_ids, $pre_order);
 			if (!empty($hint)) {
 				$output_content['pre_order_hint'] = $hint;
+			}
+			// In a pre-order the way out is the ordinary order, and the rule
+			// list would be drawn over the hint that says so.
+			if (!$pre_order || empty($hint)) {
+				$explanation = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::explanation_for_cart($product_ids);
+				if (!empty($explanation['has_exceptions'])) {
+					$output_content['exceptions_explanation'] = $explanation;
+				}
 			}
 		}
 
@@ -639,18 +643,20 @@ class OkoRest extends Base
 			&& !empty($product_ids)
 			&& class_exists('\\okoskabet_woocommerce_plugin\\Integrations\\Delivery_Exceptions')
 		) {
-			$explanation = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::explanation_for_cart($product_ids);
-			if (!empty($explanation['has_exceptions'])) {
-				$output_content['exceptions_explanation'] = $explanation;
-			}
-			// Nothing left to pick, but the basket can be pre-ordered: say so,
-			// rather than leaving the customer with "contact the shop".
-			$hint = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::pre_order_hint_for_cart(
-				$product_ids,
-				self::is_pre_order_request($request)
-			);
+			// Nothing left to pick, but the other kind of order has days: say
+			// so, rather than leaving the customer with "contact the shop".
+			$pre_order = self::is_pre_order_request($request);
+			$hint      = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::pre_order_hint_for_cart($product_ids, $pre_order);
 			if (!empty($hint)) {
 				$output_content['pre_order_hint'] = $hint;
+			}
+			// In a pre-order the way out is the ordinary order, and the rule
+			// list would be drawn over the hint that says so.
+			if (!$pre_order || empty($hint)) {
+				$explanation = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::explanation_for_cart($product_ids);
+				if (!empty($explanation['has_exceptions'])) {
+					$output_content['exceptions_explanation'] = $explanation;
+				}
 			}
 		}
 
