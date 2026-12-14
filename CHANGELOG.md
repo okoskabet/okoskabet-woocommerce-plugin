@@ -2,6 +2,31 @@
 
 All notable changes to the Økoskabet WooCommerce Plugin will be documented in this file.
 
+## Unreleased
+
+= Forudbestilling vises kun, når kurven kan forudbestilles =
+
+Knappen "Forudbestilling" blev vist, så snart én vare i kurven havde en
+forudbestillingsregel. Lå der også varer, butikken ikke vil holde tilbage
+(listen "kan ikke forudbestilles"), eller var der ingen forudbestillingsdage til
+adressen, fik kunden en tom datoliste og en rød boks om at kontakte butikken.
+Nu vises knappen ikke i de tilfælde, og en kunde, der allerede står i en
+forudbestilling uden dage, sendes tilbage til en normal bestilling. Med opdelt
+levering slået til er det stadig opdelingen, der flytter varerne.
+
+Står en forudbestilling alligevel uden dage, siger datoboksen "Ingen
+forudbestillingsdage", nævner de varer, der ikke kan forudbestilles, og peger
+på "Normal bestilling".
+
+= Kassen siger, hvilken vare der fjerner leveringsdagene =
+
+Når en bestillingsfrist (fx på grønt) har lukket alle de dage, kassen kan vise,
+nævner boksen "Ingen leveringsdage" nu varen og fristen: "Gulerødder — skal
+bestilles senest kl. 09:00 dagen før levering (Grønt)". Fristen nævnes kun,
+når den faktisk har lukket en af de dage, Økoskabet tilbød. Er der ingen
+regel at pege på, står den hidtidige tekst. Med opdelt levering slået til er
+det stadig opdelingen, der forklarer.
+
 ## 1.7.1 - 2026-12-14
 
 = Pluginet fortæller Økoskabet sin version =

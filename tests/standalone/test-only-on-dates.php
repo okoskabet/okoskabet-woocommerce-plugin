@@ -684,3 +684,72 @@ it( 'reads "automatic" from the methods the shop has switched on', function () {
 		'the shop said Nets Easy'
 	);
 } );
+
+// ---------------------------------------------------------------------------
+// A pre-order with no day in it (Gaardmester, 13–14/12-2026): the customer
+// pressed the button, the basket held goods the shop will not hold, and the
+// date box said "no dates, contact the shop — a configuration error".
+// ---------------------------------------------------------------------------
+
+/** A December date for the box, and milk on the "cannot be pre-ordered" list. */
+function oko_only_fresh_shop(): void {
+	oko_only_catalogue();
+	oko_test_set_merchant_days( 7 );
+	oko_test_set_exceptions( array(
+		'only_on_enabled'         => true,
+		'no_pre_order_categories' => array( OKO_ONLY_CAT_FRESH ),
+		'only_on'                 => array(
+			array( 'label' => 'Jul', 'date' => oko_test_date( 30 ), 'enabled' => true, 'flip' => false, 'categories' => array( OKO_ONLY_CAT_XMAS ), 'tags' => array() ),
+		),
+	) );
+}
+
+it( 'offers no pre-order to a basket holding goods the shop will not hold', function () {
+	oko_only_fresh_shop();
+
+	oko_test_set_cart( array( 'a' => OKO_ONLY_PRODUCT_BOX ) );
+	assert_true( oko_cart_can_pre_order(), 'the box alone can be held' );
+
+	oko_test_set_cart( array( 'a' => OKO_ONLY_PRODUCT_BOX, 'b' => OKO_ONLY_PRODUCT_MILK ) );
+	assert_false( oko_cart_can_pre_order(), 'not with the milk: the pre-order would have no day' );
+	$_GET['oko_pre_order'] = '1';
+	assert_false( oko_pre_order_checkout_requested(), 'nor can the customer be put in one' );
+	unset( $_GET['oko_pre_order'] );
+} );
+
+it( 'leaves that basket to the split banner when split checkout is on', function () {
+	oko_only_fresh_shop();
+	$GLOBALS['oko_test_settings']['_split_checkout_enabled'] = 'on';
+	oko_test_set_cart( array( 'a' => OKO_ONLY_PRODUCT_BOX, 'b' => OKO_ONLY_PRODUCT_MILK ) );
+
+	assert_true( oko_cart_can_pre_order(), 'the banner moves the milk out, and needs the pre-order to exist' );
+} );
+
+it( 'tells a pre-order with no day which goods to take out, and where to go instead', function () {
+	oko_only_fresh_shop();
+	$hint = Delivery_Exceptions::pre_order_hint_for_cart( array( OKO_ONLY_PRODUCT_BOX, OKO_ONLY_PRODUCT_MILK ), true );
+
+	assert_same( 'No pre-order days', $hint['heading'] ?? '', 'a heading of its own' );
+	assert_true( strpos( $hint['body'], 'Mælk cannot be pre-ordered' ) === 0, 'names the milk: ' . $hint['body'] );
+	assert_true( strpos( $hint['body'], '"Normal order"' ) !== false, 'and the button back' );
+	assert_false( strpos( $hint['body'], 'Julekasse' ) !== false, 'not the box, which can be held' );
+} );
+
+it( 'tells a pre-order with no day at all to go back to an ordinary order', function () {
+	// Coffee has no rule of its own and is on no list: nothing to name, so
+	// the hint just says there is no pre-order day and where to go instead.
+	oko_only_fresh_shop();
+	oko_test_add_product( 303, 'Kaffe', array() );
+	$hint = Delivery_Exceptions::pre_order_hint_for_cart( array( 303 ), true );
+
+	assert_true( strpos( $hint['body'] ?? '', 'no pre-order day right now' ) !== false, 'says there is none: ' . ( $hint['body'] ?? '' ) );
+	assert_true( strpos( $hint['body'], '"Normal order"' ) !== false, 'and the button back' );
+} );
+
+it( 'sends nobody back to an ordinary order a basket does not have', function () {
+	// The box is pinned to December: there is no ordinary order to go back
+	// to, so the pre-order says nothing rather than point at an empty list.
+	oko_only_fresh_shop();
+	assert_true( Delivery_Exceptions::cart_is_pre_order_only( array( OKO_ONLY_PRODUCT_BOX ) ), 'the box is pre-order only' );
+	assert_same( array(), Delivery_Exceptions::pre_order_hint_for_cart( array( OKO_ONLY_PRODUCT_BOX ), true ), 'no hint in the pre-order' );
+} );
