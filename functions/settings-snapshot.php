@@ -295,7 +295,8 @@ function oko_settings_snapshot_terms(string $taxonomy): array
 	$names = array();
 	foreach ($terms as $id => $name) {
 		// String keys, so the JSON is an object even when the ids run 0, 1, 2.
-		$names[(string) $id] = (string) $name;
+		// WordPress keeps names HTML-escaped ("Frugt &amp; grønt"); read as written.
+		$names[(string) $id] = html_entity_decode((string) $name, ENT_QUOTES, 'UTF-8');
 	}
 
 	return $names;

@@ -74,6 +74,14 @@ class SettingsSnapshotTest extends \Codeception\TestCase\WPTestCase
 		$this->assertArrayHasKey('product_cat', $sent['terms']);
 	}
 
+	/** Category names as the shop wrote them, not as WordPress stores them. */
+	public function test_term_names_are_read_as_written(): void
+	{
+		$term = wp_insert_term('Frugt & grønt', 'product_cat');
+
+		$this->assertSame('Frugt & grønt', oko_settings_snapshot_terms('product_cat')[(string) $term['term_id']]);
+	}
+
 	/** Never a key or a secret, wherever it sits: the plugin's settings and every account. */
 	public function test_no_key_or_secret_is_ever_sent(): void
 	{
