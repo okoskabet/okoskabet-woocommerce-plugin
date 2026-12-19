@@ -15,6 +15,17 @@ siger kassen nej og skriver hvilke varer, leveringsdatoen og fristen, og at
 kunden kan fjerne dem og lægge resten til ordren. På Økoskabets egne metoder
 går ordren for sig selv med egen levering og fragt.
 
+= Pluginet sender sine indstillinger til Økoskabet =
+
+Pluginet sender én gang i døgnet, og et par minutter efter at en af dets
+indstillinger er gemt, et billede af hvordan det er sat op: indstillingssiden,
+leveringsundtagelser og frister, konti, emballagegebyr, fragtmetoderne i hver
+zone, navnene på kategorier og tags og de versioner og plugins, butikken kører.
+Så kan Økoskabet se opsætningen, når en butik skriver, i stedet for at bede om
+skærmbilleder. API-nøgler, hemmeligheder og alt, hvis navn tyder på en kode
+eller nøgle, sendes aldrig, og intet om kunder eller ordrer. Fragtmetoder fra
+andre plugins sendes kun med titel, til/fra og priser.
+
 ## 1.7.1 - 2026-12-14
 
 = Pluginet fortæller Økoskabet sin version =

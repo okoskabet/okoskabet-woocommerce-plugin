@@ -136,6 +136,7 @@ require_once O_PLUGIN_ROOT . 'functions/client-headers.php';
 require_once O_PLUGIN_ROOT . 'functions/functions.php';
 require_once O_PLUGIN_ROOT . 'functions/web-sale-orders.php';
 require_once O_PLUGIN_ROOT . 'functions/catalogue.php';
+require_once O_PLUGIN_ROOT . 'functions/settings-snapshot.php';
 require_once O_PLUGIN_ROOT . 'functions/subscription-renewals.php';
 require_once O_PLUGIN_ROOT . 'functions/batches.php';
 require_once O_PLUGIN_ROOT . 'functions/engine-subscriptions.php';
