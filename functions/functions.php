@@ -2216,15 +2216,65 @@ function oko_addon_in_checkout(): array
 	static $answer = null;
 	static $asked_for = null;
 
-	$number = oko_addon_number_in_checkout();
-	if ($answer !== null && $asked_for === $number) {
+	$number      = oko_addon_number_in_checkout();
+	$product_ids = oko_cart_product_ids();
+	$key         = $number . '|' . implode(',', $product_ids);
+	if ($answer !== null && $asked_for === $key) {
 		return $answer;
 	}
 
-	$asked_for = $number;
+	$asked_for = $key;
 	$answer    = oko_addon_parent_order($number, oko_addon_email_in_checkout());
+	if ($answer['order'] !== null) {
+		$answer = oko_addon_goods_in_time($answer, $product_ids);
+	}
 
 	return $answer;
+}
+
+/**
+ * The earlier order may still take more, but may these goods go with it?
+ *
+ * The shop's own cutoff rules ("fresh produce by 09.00 the day before") keep
+ * a date out of the picker, and an addition has no picker: it takes the
+ * earlier order's date. Without this, Gaardmester's customers added fruit and
+ * vegetables to a delivery hours after the deadline for them, and the shop had
+ * to refund them (order 94031, 16 December 2026).
+ *
+ * Refused, not let through: the goods would otherwise be sold for a delivery
+ * the shop has said they cannot make. The customer is told which goods, the
+ * deadline, and that removing them lets the rest ride along.
+ *
+ * @param array<string,mixed> $answer      As oko_addon_parent_order() gives it, with an order.
+ * @param int[]               $product_ids The basket's product ids.
+ * @return array<string,mixed>
+ */
+function oko_addon_goods_in_time(array $answer, array $product_ids): array
+{
+	$order = $answer['order'];
+	$date  = (string) $order->get_meta('_billing_okoskabet_delivery_date', true);
+
+	$missed = \okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::cutoffs_missed($date, $product_ids);
+	if ($missed === array()) {
+		return $answer;
+	}
+
+	$held = array();
+	foreach ($missed as $rule) {
+		foreach ($rule['product_ids'] as $pid) {
+			$held[$pid] = true;
+		}
+	}
+
+	return array(
+		'order'  => null,
+		'reason' => 'goods_too_late',
+		'found'  => $order,
+		'cutoff' => $missed[0]['deadline'],
+		'status' => '',
+		'date'   => $date,
+		'goods'  => array_keys($held),
+	);
 }
 
 add_filter('woocommerce_cart_shipping_packages', 'oko_addon_in_the_package');
@@ -2395,6 +2445,12 @@ function oko_addon_own_method_refusal(array $answer): string
 				__('Order number and email address do not match. Check both, or contact %s.', O_TEXTDOMAIN),
 				oko_shop_name()
 			);
+		case 'goods_too_late':
+			return oko_addon_why($answer) . ' ' . sprintf(
+				/* translators: %s: the earlier order's number. */
+				__('Remove them from the basket to add the rest to order %s, or choose another shipping method.', O_TEXTDOMAIN),
+				oko_addon_found_number($answer)
+			);
 		case 'not_a_delivery':
 			return sprintf(
 				/* translators: 1: the earlier order's number, 2: the shop's name. */
@@ -2435,6 +2491,14 @@ function oko_addon_why(array $answer): string
 		case 'cancelled':
 			/* translators: %s: the earlier order's number. */
 			return sprintf(__('Order %s is cancelled.', O_TEXTDOMAIN), $number);
+		case 'goods_too_late':
+			return sprintf(
+				/* translators: 1: the goods, e.g. "Carrots and Apples", 2: the delivery date, e.g. "18/12", 3: the deadline, e.g. "Wednesday 16/12 at 09:00". */
+				__('%1$s for delivery on %2$s had to be ordered by %3$s.', O_TEXTDOMAIN),
+				oko_addon_goods_named($answer['goods'] ?? array()),
+				oko_addon_delivery_day((string) ($answer['date'] ?? '')),
+				oko_addon_deadline($answer['cutoff'])
+			);
 		case 'not_at_okoskabet':
 			/* translators: %s: the earlier order's number. */
 			return sprintf(__('We cannot find the delivery for order %s.', O_TEXTDOMAIN), $number);
@@ -2476,6 +2540,36 @@ function oko_addon_goes_through_message(array $answer): string
 		__('The goods therefore do not come with that delivery automatically. Contact %s if they should.', O_TEXTDOMAIN),
 		$shop
 	);
+}
+
+/**
+ * Goods as the customer knows them: their names, "A, B and C".
+ *
+ * @param int[] $product_ids
+ */
+function oko_addon_goods_named(array $product_ids): string
+{
+	$names = array();
+	foreach ($product_ids as $pid) {
+		$product = wc_get_product((int) $pid);
+		if ($product instanceof \WC_Product) {
+			$names[] = $product->get_name();
+		}
+	}
+
+	if ($names === array()) {
+		return __('Some of the goods', O_TEXTDOMAIN);
+	}
+
+	return ucfirst(wp_sprintf('%l', $names));
+}
+
+/** A delivery date as the customer reads it: day/month. */
+function oko_addon_delivery_day(string $date): string
+{
+	$time = strtotime($date . ' 12:00:00');
+
+	return $time === false ? $date : wp_date('j/n', $time);
 }
 
 /** The number the customer's earlier order prints, as they know it. */

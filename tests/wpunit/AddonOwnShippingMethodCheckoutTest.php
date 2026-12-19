@@ -1,5 +1,6 @@
 <?php
 
+use okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions;
 use okoskabet_woocommerce_plugin\Integrations\Merchants;
 
 /**
@@ -132,6 +133,8 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		delete_transient(o_configuration_transient_key('default'));
 		delete_option(Merchants::OPTION_KEY);
 		Merchants::purge_config_cache();
+		delete_option(Delivery_Exceptions::OPTION_KEY);
+		Delivery_Exceptions::purge_rules_cache();
 		foreach (array_keys($_POST) as $key) {
 			unset($_POST[$key], $_REQUEST[$key]);
 		}
@@ -648,7 +651,112 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		$this->assertStringContainsString(esc_html(__(self::ASK_FOR_THE_NUMBER, O_TEXTDOMAIN)), $notice);
 	}
 
+	/**
+	 * Fresh produce past the shop's own deadline for it is refused on the
+	 * ticked method, even though the earlier order is still open: the
+	 * customer is told which goods, the delivery, the deadline, and that
+	 * removing them lets the rest ride along. Gaardmester, order 94031:
+	 * fruit and vegetables added at 16.21 to a delivery whose fresh-produce
+	 * deadline was 09.00 (16 December 2026).
+	 */
+	public function test_goods_past_their_own_deadline_are_refused(): void
+	{
+		$parent = $this->a_booked_order('+2 days');
+		$number = (string) $parent->get_order_number();
+		$this->fresh_produce_closes(3);
+		$orders_before = count(wc_get_orders(array('limit' => -1, 'return' => 'ids')));
+
+		$reply = $this->checkout_reply($this->addon_pickup, $number, null, 'kunde@example.com', array('Gulerødder' => true, 'Rugbrød' => false));
+
+		$this->assertStringContainsString('"result":"failure"', $reply);
+		$said = $this->messages_in($reply);
+		$this->assertStringContainsString('Gulerødder for delivery on ', $said);
+		$this->assertStringNotContainsString('Rugbrød', $said, 'Only the goods the deadline holds back.');
+		$this->assertStringContainsString(' had to be ordered by ', $said);
+		$this->assertStringContainsString(sprintf(__('Remove them from the basket to add the rest to order %s, or choose another shipping method.', O_TEXTDOMAIN), $number), $said);
+		$this->assertCount($orders_before, wc_get_orders(array('limit' => -1, 'return' => 'ids')), 'No order made.');
+		$this->assertSame(array(), $this->writes, 'Nothing sent to Økoskabet.');
+		$this->assertSame(array(), oko_addition_ids(wc_get_order($parent->get_id())));
+	}
+
+	/** Without the held-back goods, the rest rides along as before. */
+	public function test_without_the_late_goods_the_rest_rides_along(): void
+	{
+		$parent = $this->a_booked_order('+2 days');
+		$this->fresh_produce_closes(3);
+
+		$order = $this->checkout_posting($this->addon_pickup, (string) $parent->get_order_number(), array('Rugbrød' => false));
+
+		$this->assertSame((string) $parent->get_id(), (string) $order->get_meta(OKO_ADDON_PARENT_ID_META, true));
+	}
+
+	/** Before the deadline for them, fresh produce rides along too. */
+	public function test_goods_before_their_deadline_ride_along(): void
+	{
+		$parent = $this->a_booked_order('+5 days');
+		$this->fresh_produce_closes(1);
+
+		$order = $this->checkout_posting($this->addon_pickup, (string) $parent->get_order_number(), array('Gulerødder' => true));
+
+		$this->assertSame((string) $parent->get_id(), (string) $order->get_meta(OKO_ADDON_PARENT_ID_META, true));
+	}
+
+	/** On one of our own methods it is not refused: it goes on its own, and the checkout says why. */
+	public function test_on_another_method_late_goods_go_on_their_own(): void
+	{
+		$parent = $this->a_booked_order('+2 days');
+		$this->fresh_produce_closes(3);
+
+		$notice = $this->notice_for_number($this->other_pickup, (string) $parent->get_order_number(), array('Gulerødder' => true));
+
+		$this->assertStringContainsString('Gulerødder for delivery on ', $notice);
+		$this->assertStringContainsString(esc_html(__('This is ordered on its own, with its own delivery and freight.', O_TEXTDOMAIN)), $notice);
+	}
+
+	/** In Danish, as Gaardmester's customers read it. */
+	public function test_in_danish_late_goods_read_as_approved(): void
+	{
+		$parent = $this->a_booked_order('+2 days');
+		$number = (string) $parent->get_order_number();
+		$this->fresh_produce_closes(3);
+		load_textdomain(O_TEXTDOMAIN, dirname(__DIR__, 2) . '/languages/okoskabet-woocommerce-plugin-da_DK.mo');
+
+		try {
+			$notice = $this->notice_for_number($this->addon_pickup, $number, array('Gulerødder' => true));
+		} finally {
+			unload_textdomain(O_TEXTDOMAIN);
+		}
+
+		$this->assertMatchesRegularExpression(
+			'~Gulerødder til levering \d{1,2}/\d{1,2} skulle være bestilt senest \S+ \d{1,2}/\d{1,2} kl\. 09\.00\. Fjern dem fra kurven for at lægge resten til ordre ' . preg_quote($number, '~') . ', eller vælg en anden fragtmetode\.~u',
+			$notice
+		);
+	}
+
 	// --- Helpers ------------------------------------------------------------
+
+	/** The shop's fresh-produce rule: ordered by 09.00, this many days before delivery. */
+	private function fresh_produce_closes(int $days): void
+	{
+		update_option(Delivery_Exceptions::OPTION_KEY, array(
+			'cutoff_enabled' => true,
+			'cutoff_rules'   => array(
+				array('label' => 'Frisk frugt og grønt', 'days' => $days, 'time' => '09:00', 'enabled' => true, 'categories' => array($this->fresh_produce()), 'tags' => array()),
+			),
+		));
+		Delivery_Exceptions::purge_rules_cache();
+	}
+
+	/** The category the fresh-produce rule is for. */
+	private function fresh_produce(): int
+	{
+		$term = term_exists('Frugt og grønt', 'product_cat');
+		if (! $term) {
+			$term = wp_insert_term('Frugt og grønt', 'product_cat');
+		}
+
+		return (int) $term['term_id'];
+	}
 
 	/** Økoskabet's `/configuration` for the merchant: the cutoff, and what else is given. */
 	private function configure(array $more = array()): void
@@ -670,9 +778,9 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	}
 
 	/** The checkout's notice, with one of the pickups chosen and this number written. */
-	private function notice_for_number(int $instance_id, string $number): string
+	private function notice_for_number(int $instance_id, string $number, ?array $goods = null): string
 	{
-		$this->a_basket();
+		$this->a_basket($goods);
 		WC()->session->set('chosen_shipping_methods', array('local_pickup:' . $instance_id));
 		$_POST['billing_order_id'] = $number;
 		$_POST['billing_email']    = 'kunde@example.com';
@@ -705,9 +813,9 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	}
 
 	/** Post a checkout with one of the local pickups chosen, and return the order. */
-	private function checkout_posting(int $instance_id, string $number): \WC_Order
+	private function checkout_posting(int $instance_id, string $number, ?array $goods = null): \WC_Order
 	{
-		$reply = $this->checkout_reply($instance_id, $number);
+		$reply = $this->checkout_reply($instance_id, $number, null, 'kunde@example.com', $goods);
 
 		$this->assertSame(1, preg_match('/"order_id":(\d+)/', $reply, $match), 'The checkout made an order: ' . $reply);
 
@@ -733,9 +841,9 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 	}
 
 	/** Post a checkout with one of the local pickups chosen, and return what it answered. */
-	private function checkout_reply(int $instance_id, string $number, ?string $rate_id = null, string $email = 'kunde@example.com'): string
+	private function checkout_reply(int $instance_id, string $number, ?string $rate_id = null, string $email = 'kunde@example.com', ?array $goods = null): string
 	{
-		$this->a_basket();
+		$this->a_basket($goods);
 		$rate_id = $rate_id ?? 'local_pickup:' . $instance_id;
 		WC()->session->set('chosen_shipping_methods', array($rate_id));
 
@@ -772,14 +880,25 @@ class AddonOwnShippingMethodCheckoutTest extends \Codeception\TestCase\WPTestCas
 		return $reply;
 	}
 
-	private function a_basket(): void
+	/**
+	 * A basket of the named goods, each true when it is fresh produce. A loaf
+	 * of rye bread when none are named.
+	 *
+	 * @param array<string,bool>|null $goods
+	 */
+	private function a_basket(?array $goods = null): void
 	{
 		WC()->cart->empty_cart();
-		$product = new \WC_Product_Simple();
-		$product->set_name('Rugbrød');
-		$product->set_regular_price('45');
-		$product->save();
-		WC()->cart->add_to_cart($product->get_id(), 1);
+		foreach ($goods ?? array('Rugbrød' => false) as $name => $fresh) {
+			$product = new \WC_Product_Simple();
+			$product->set_name($name);
+			$product->set_regular_price('45');
+			if ($fresh) {
+				$product->set_category_ids(array($this->fresh_produce()));
+			}
+			$product->save();
+			WC()->cart->add_to_cart($product->get_id(), 1);
+		}
 	}
 
 	/** An earlier order, booked with Økoskabet, delivered on the given day. */

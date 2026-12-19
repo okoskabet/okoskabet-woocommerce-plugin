@@ -3025,6 +3025,17 @@ msgid "Order %s is cancelled."
 msgstr ""
 
 #, php-format
+msgid "%1$s for delivery on %2$s had to be ordered by %3$s."
+msgstr ""
+
+#, php-format
+msgid "Remove them from the basket to add the rest to order %s, or choose another shipping method."
+msgstr ""
+
+msgid "Some of the goods"
+msgstr ""
+
+#, php-format
 msgid "We cannot find the delivery for order %s."
 msgstr ""
 
