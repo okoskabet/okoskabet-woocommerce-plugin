@@ -2,6 +2,19 @@
 
 All notable changes to the Økoskabet WooCommerce Plugin will be documented in this file.
 
+## Ikke udgivet
+
+= Tillæg holder butikkens frister for varerne =
+
+Butikkens egne frister pr. kategori eller tag (fx »frisk frugt og grønt senest
+kl. 09 dagen før«) gjaldt kun, når kunden valgte en dato. Et tillæg arver
+datoen fra den første ordre, så fristerne blev aldrig spurgt, og varer kunne
+lægges til en levering efter deres frist. Nu holdes tillæggets varer op mod
+fristerne for den første ordres leveringsdato. På butikkens egen tillægsmetode
+siger kassen nej og skriver hvilke varer, leveringsdatoen og fristen, og at
+kunden kan fjerne dem og lægge resten til ordren. På Økoskabets egne metoder
+går ordren for sig selv med egen levering og fragt.
+
 ## 1.7.1 - 2026-12-14
 
 = Pluginet fortæller Økoskabet sin version =
