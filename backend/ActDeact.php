@@ -160,6 +160,10 @@ class ActDeact extends Base {
 		if ( \function_exists( 'oko_unschedule_catalogue' ) ) {
 			\oko_unschedule_catalogue();
 		}
+		// And the settings sent to Økoskabet, daily and after a change.
+		if ( \function_exists( 'oko_unschedule_settings_snapshot' ) ) {
+			\oko_unschedule_settings_snapshot();
+		}
 		// Clear the permalinks
 		\flush_rewrite_rules();
 	}

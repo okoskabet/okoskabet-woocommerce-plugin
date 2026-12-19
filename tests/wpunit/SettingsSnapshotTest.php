@@ -117,6 +117,89 @@ class SettingsSnapshotTest extends \Codeception\TestCase\WPTestCase
 		);
 	}
 
+	/** A secret by any of its usual names, and a row that names one, as another plugin might keep them. */
+	public function test_secrets_under_other_names_and_named_rows_are_stripped(): void
+	{
+		$kept = oko_settings_snapshot_without_secrets(array(
+			'api_pass'    => 'v1',
+			'pwd'         => 'v2',
+			'auth'        => 'v3',
+			'credentials' => array('pass' => 'v4'),
+			'license'     => 'v5',
+			'bearer'      => 'v6',
+			'signature'   => 'v7',
+			'salt'        => 'v8',
+			'hash'        => 'v9',
+			'cookie'      => 'v10',
+			'session_id'  => 'v11',
+			'fields'      => array(
+				array('id' => 'api_key', 'value' => 'v12'),
+				array('key' => 'Password', 'value' => 'v13'),
+				array('name' => 'client_secret', 'value' => 'v14'),
+				array('id' => 'title', 'value' => 'Pakkeshop'),
+			),
+			'title'       => 'GLS',
+		));
+
+		$this->assertSame(array('fields' => array(3 => array('id' => 'title', 'value' => 'Pakkeshop')), 'title' => 'GLS'), $kept);
+	}
+
+	/** Another plugin's shipping method: its title and prices, nothing else. WooCommerce's and ours whole. */
+	public function test_another_plugins_method_is_sent_only_as_far_as_its_prices(): void
+	{
+		$settings = array('title' => 'GLS Pakkeshop', 'cost' => '49', 'class_cost_12' => '10', 'customer_no' => '123456', 'gls_user' => 'butik');
+
+		$this->assertSame(
+			array('title' => 'GLS Pakkeshop', 'cost' => '49', 'class_cost_12' => '10'),
+			oko_settings_snapshot_method_settings('shipmondo-gls', $settings)
+		);
+		$this->assertSame($settings, oko_settings_snapshot_method_settings('flat_rate', $settings));
+		$this->assertSame($settings, oko_settings_snapshot_method_settings('hey_okoskabet_shipping_home', $settings));
+	}
+
+	/** Too large for Økoskabet: the names go first, then the methods' settings, and the snapshot says so. */
+	public function test_a_snapshot_too_large_leaves_the_longest_parts_out(): void
+	{
+		$small = array('schema' => 1, 'terms' => array('product_cat' => array('1' => 'Frugt')), 'shipping' => array(array('title' => 'Hjem', 'settings' => array('cost' => '49'))));
+		$this->assertSame($small, oko_settings_snapshot_that_fits($small), 'Small enough: sent as it is.');
+
+		$many_names = $small;
+		$many_names['terms']['product_cat'] = array_fill(1, 20000, str_repeat('x', 20));
+		$fitted = oko_settings_snapshot_that_fits($many_names);
+		$this->assertSame(array(), $fitted['terms']);
+		$this->assertSame(array('terms'), $fitted['left_out']);
+		$this->assertSame('49', $fitted['shipping'][0]['settings']['cost'], 'The methods stay while the names were enough.');
+
+		$many_methods = $many_names;
+		$many_methods['shipping'] = array_fill(0, 2000, array('title' => 'Hjem', 'settings' => array('note' => str_repeat('y', 200))));
+		$fitted = oko_settings_snapshot_that_fits($many_methods);
+		$this->assertSame(array('terms', 'shipping.settings'), $fitted['left_out']);
+		$this->assertSame(array('title' => 'Hjem'), $fitted['shipping'][0]);
+		$this->assertLessThanOrEqual(OKO_SETTINGS_SNAPSHOT_MAX_BYTES, strlen((string) wp_json_encode(array('settings' => $fitted))));
+	}
+
+	/** Deactivated, the plugin stops sending: neither run is left to fail every day. */
+	public function test_deactivation_unschedules_both_runs(): void
+	{
+		as_schedule_recurring_action(time() + 300, DAY_IN_SECONDS, OKO_SETTINGS_SNAPSHOT_HOOK, array(), OKO_WEB_SALE_GROUP);
+		as_schedule_single_action(time() + 120, OKO_SETTINGS_SNAPSHOT_SOON_HOOK, array(), OKO_WEB_SALE_GROUP);
+
+		$deactivate = new \ReflectionMethod(\okoskabet_woocommerce_plugin\Backend\ActDeact::class, 'single_deactivate');
+		$deactivate->setAccessible(true);
+		$deactivate->invoke(null);
+
+		$this->assertFalse(as_has_scheduled_action(OKO_SETTINGS_SNAPSHOT_HOOK));
+		$this->assertFalse(as_has_scheduled_action(OKO_SETTINGS_SNAPSHOT_SOON_HOOK));
+	}
+
+	/** Another plugin's method id may have a hyphen or a capital letter. */
+	public function test_any_shipping_methods_settings_are_watched(): void
+	{
+		$this->assertTrue(oko_settings_snapshot_watches('woocommerce_shipmondo-gls_3_settings'));
+		$this->assertTrue(oko_settings_snapshot_watches('woocommerce_GLS_Pakkeshop_12_settings'));
+		$this->assertFalse(oko_settings_snapshot_watches('woocommerce_cod_settings'));
+	}
+
 	/** A change to a watched setting sends one snapshot a couple of minutes later, however many changes. */
 	public function test_a_change_schedules_one_snapshot_soon(): void
 	{

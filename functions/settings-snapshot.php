@@ -14,7 +14,9 @@
  * category and tag names its rules point at, and the versions it runs. Never
  * an API key or a secret (stripped at any depth, see
  * oko_settings_snapshot_without_secrets()), and nothing about customers or
- * orders.
+ * orders. Another plugin's shipping method is sent only as far as a price
+ * goes (OKO_SETTINGS_SNAPSHOT_FOREIGN_FIELDS): what else it keeps is its own
+ * business, and a carrier's password may sit under any name.
  *
  * Sent once a day, and a couple of minutes after one of these settings
  * changes — a couple of minutes, so a shop saving five pages in a row sends
@@ -38,8 +40,32 @@ const OKO_SETTINGS_SNAPSHOT_SCHEMA = 1;
 /** Most category or tag names sent; a rule points at a handful. */
 const OKO_SETTINGS_SNAPSHOT_MAX_TERMS = 1000;
 
-/** A key with one of these in its name is never sent, at any depth. */
-const OKO_SETTINGS_SNAPSHOT_SECRET_KEY = '/key|secret|token|password/i';
+/**
+ * A key with one of these in its name is never sent, at any depth, nor a row
+ * whose id, key or name has one ({"id": "api_key", "value": …}).
+ */
+const OKO_SETTINGS_SNAPSHOT_SECRET_KEY = '/key|secret|token|pass|pwd|auth|cred|licen|sign|bearer|salt|hash|cookie|session/i';
+
+/** The shipping methods whose settings are sent whole: WooCommerce's and ours. */
+const OKO_SETTINGS_SNAPSHOT_KNOWN_METHODS = array(
+	'flat_rate',
+	'free_shipping',
+	'local_pickup',
+	'pickup_location',
+	'hey_okoskabet_shipping_shed',
+	'hey_okoskabet_shipping_home',
+	'hey_okoskabet_shipping_store_pickup',
+);
+
+/** What is sent of another plugin's shipping method: its title, its prices. */
+const OKO_SETTINGS_SNAPSHOT_FOREIGN_FIELDS = '/^(title|enabled|cost|min_amount|requires|ignore_discounts|tax_status|type|no_class_cost|class_cost_\d+)$/';
+
+/**
+ * The most a snapshot may be, envelope included. Økoskabet refuses one over
+ * 256 KB; a snapshot that never fits would be refused every day, so the
+ * longest parts are left out first (oko_settings_snapshot_that_fits()).
+ */
+const OKO_SETTINGS_SNAPSHOT_MAX_BYTES = 250000;
 
 add_action('action_scheduler_init', 'oko_schedule_settings_snapshot');
 add_action(OKO_SETTINGS_SNAPSHOT_HOOK, 'oko_send_settings_snapshot');
@@ -77,6 +103,18 @@ function oko_schedule_settings_snapshot(): void
 	}
 }
 
+/** Stop sending: the plugin is deactivated. Scheduled again on the next load once active. */
+function oko_unschedule_settings_snapshot(): void
+{
+	if (! function_exists('as_unschedule_all_actions')) {
+		return;
+	}
+
+	foreach (array(OKO_SETTINGS_SNAPSHOT_HOOK, OKO_SETTINGS_SNAPSHOT_SOON_HOOK) as $hook) {
+		as_unschedule_all_actions($hook);
+	}
+}
+
 /**
  * Whether an option is one the snapshot reads.
  *
@@ -95,7 +133,8 @@ function oko_settings_snapshot_watches(string $option): bool
 		return true;
 	}
 
-	return (bool) preg_match('/^woocommerce_[a-z0-9_]+_\d+_settings$/', $option);
+	// Any method id: another plugin's may have a hyphen or a capital letter.
+	return (bool) preg_match('/^woocommerce_.+_\d+_settings$/', $option);
 }
 
 /**
@@ -135,7 +174,7 @@ function oko_send_settings_snapshot(): void
 		return;
 	}
 
-	$body = (string) wp_json_encode(array('settings' => oko_settings_snapshot()));
+	$body = (string) wp_json_encode(array('settings' => oko_settings_snapshot_that_fits(oko_settings_snapshot())));
 
 	foreach ($merchants as $merchant) {
 		$response = oko_api_request($merchant, 'POST', '/api/v1/plugin_settings', $body, 30);
@@ -162,9 +201,12 @@ function oko_send_settings_snapshot(): void
  */
 function oko_settings_snapshot(): array
 {
-	return oko_settings_snapshot_without_secrets(array(
-		'schema'              => OKO_SETTINGS_SNAPSHOT_SCHEMA,
-		'site'                => oko_settings_snapshot_site(),
+	return array(
+		'schema' => OKO_SETTINGS_SNAPSHOT_SCHEMA,
+		// Built here from versions and names, so nothing in it is a secret;
+		// and an active plugin called "Two Factor Authentication" stays listed.
+		'site'   => oko_settings_snapshot_site(),
+	) + oko_settings_snapshot_without_secrets(array(
 		'settings'            => (array) get_option(O_TEXTDOMAIN . '-settings', array()),
 		'merchants'           => (array) get_option(\okoskabet_woocommerce_plugin\Integrations\Merchants::OPTION_KEY, array()),
 		'delivery_exceptions' => (array) get_option(\okoskabet_woocommerce_plugin\Integrations\Delivery_Exceptions::OPTION_KEY, array()),
@@ -178,7 +220,44 @@ function oko_settings_snapshot(): array
 }
 
 /**
- * Everything but the keys that may hold a secret, at any depth.
+ * The snapshot, made small enough for Økoskabet to take.
+ *
+ * Left out in this order until it fits: the category and tag names, then the
+ * shipping methods' settings (their titles stay). What was left out is named
+ * under `left_out`, so a missing part reads as left out and not as empty.
+ *
+ * @param array<string,mixed> $snapshot
+ * @return array<string,mixed>
+ */
+function oko_settings_snapshot_that_fits(array $snapshot): array
+{
+	$cuts = array(
+		'terms'             => static function (array $s): array {
+			$s['terms'] = array();
+			return $s;
+		},
+		'shipping.settings' => static function (array $s): array {
+			foreach (array_keys((array) ($s['shipping'] ?? array())) as $i) {
+				unset($s['shipping'][$i]['settings']);
+			}
+			return $s;
+		},
+	);
+
+	foreach ($cuts as $name => $cut) {
+		if (strlen((string) wp_json_encode(array('settings' => $snapshot))) <= OKO_SETTINGS_SNAPSHOT_MAX_BYTES) {
+			break;
+		}
+		$snapshot               = $cut($snapshot);
+		$snapshot['left_out'][] = $name;
+	}
+
+	return $snapshot;
+}
+
+/**
+ * Everything but what may hold a secret, at any depth: a key whose name says
+ * so, and a row whose id, key or name says so.
  *
  * By name, not by a list of the fields we know of: a field added next year
  * that holds a key is left out without anyone remembering to add it here.
@@ -197,10 +276,33 @@ function oko_settings_snapshot_without_secrets($value)
 		if (is_string($key) && preg_match(OKO_SETTINGS_SNAPSHOT_SECRET_KEY, $key)) {
 			continue;
 		}
+		if (oko_settings_snapshot_names_a_secret($inner)) {
+			continue;
+		}
 		$kept[$key] = oko_settings_snapshot_without_secrets($inner);
 	}
 
 	return $kept;
+}
+
+/**
+ * Whether a row says by its id, key or name that it holds a secret.
+ *
+ * @param mixed $row
+ */
+function oko_settings_snapshot_names_a_secret($row): bool
+{
+	if (! is_array($row)) {
+		return false;
+	}
+
+	foreach (array('id', 'key', 'name') as $field) {
+		if (isset($row[$field]) && is_string($row[$field]) && preg_match(OKO_SETTINGS_SNAPSHOT_SECRET_KEY, $row[$field])) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 /**
@@ -243,6 +345,7 @@ function oko_settings_snapshot_site(): array
 /**
  * Every shipping method in every zone, with its settings: the shop's own
  * methods as well as ours, since the add-on method is one of the shop's.
+ * Another plugin's method only as far as OKO_SETTINGS_SNAPSHOT_FOREIGN_FIELDS.
  *
  * @return array<int,array<string,mixed>>
  */
@@ -267,12 +370,30 @@ function oko_settings_snapshot_shipping(): array
 				'instance_id' => (int) $method->get_instance_id(),
 				'title'       => (string) $method->get_title(),
 				'enabled'     => $method->is_enabled(),
-				'settings'    => (array) $method->instance_settings,
+				'settings'    => oko_settings_snapshot_method_settings((string) $method->id, (array) $method->instance_settings),
 			);
 		}
 	}
 
 	return $methods;
+}
+
+/**
+ * A shipping method's settings: all of them for WooCommerce's and ours, the
+ * title and the prices for anyone else's.
+ *
+ * @param array<string,mixed> $settings
+ * @return array<string,mixed>
+ */
+function oko_settings_snapshot_method_settings(string $method_id, array $settings): array
+{
+	if (in_array($method_id, OKO_SETTINGS_SNAPSHOT_KNOWN_METHODS, true)) {
+		return $settings;
+	}
+
+	return array_filter($settings, static function ($key): bool {
+		return is_string($key) && (bool) preg_match(OKO_SETTINGS_SNAPSHOT_FOREIGN_FIELDS, $key);
+	}, ARRAY_FILTER_USE_KEY);
 }
 
 /**
