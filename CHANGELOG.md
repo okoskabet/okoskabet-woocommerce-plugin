@@ -22,8 +22,9 @@ indstillinger er gemt, et billede af hvordan det er sat op: indstillingssiden,
 leveringsundtagelser og frister, konti, emballagegebyr, fragtmetoderne i hver
 zone, navnene på kategorier og tags og de versioner og plugins, butikken kører.
 Så kan Økoskabet se opsætningen, når en butik skriver, i stedet for at bede om
-skærmbilleder. API-nøgler, hemmeligheder og alt med key, secret, token eller
-password i navnet sendes aldrig, og intet om kunder eller ordrer.
+skærmbilleder. API-nøgler, hemmeligheder og alt, hvis navn tyder på en kode
+eller nøgle, sendes aldrig, og intet om kunder eller ordrer. Fragtmetoder fra
+andre plugins sendes kun med titel, til/fra og priser.
 
 ## 1.7.1 - 2026-12-14
 
