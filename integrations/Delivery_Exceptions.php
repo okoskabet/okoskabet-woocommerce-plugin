@@ -1294,36 +1294,11 @@ class Delivery_Exceptions extends Base {
 	 * @return string[]
 	 */
 	private static function apply_cutoff( array $dates, array $product_ids, array $config ): array {
-		if ( empty( $config['cutoff_enabled'] ) || empty( $product_ids ) || empty( $dates ) ) {
+		if ( empty( $dates ) ) {
 			return $dates;
 		}
 
-		$rules = array();
-		foreach ( (array) ( $config['cutoff_rules'] ?? array() ) as $rule ) {
-			if ( empty( $rule['enabled'] ) ) {
-				continue;
-			}
-			if ( empty( $rule['categories'] ) && empty( $rule['tags'] ) ) {
-				continue;
-			}
-			$rules[] = $rule;
-		}
-		if ( empty( $rules ) ) {
-			return $dates;
-		}
-
-		// Keep only the rules that actually match a product in this cart.
-		$applicable = array();
-		foreach ( $product_ids as $pid ) {
-			$terms   = self::product_terms( (int) $pid );
-			$cat_ids = $terms['cats'];
-			$tag_ids = $terms['tags'];
-			foreach ( $rules as $i => $rule ) {
-				if ( ! isset( $applicable[ $i ] ) && self::rule_matches_terms( $rule, $cat_ids, $tag_ids ) ) {
-					$applicable[ $i ] = $rule;
-				}
-			}
-		}
+		$applicable = self::cutoff_rules_for( $product_ids, $config );
 		if ( empty( $applicable ) ) {
 			return $dates;
 		}
@@ -1334,31 +1309,115 @@ class Delivery_Exceptions extends Base {
 			return $dates;
 		}
 
-		$deadlines = array();
-		foreach ( $applicable as $rule ) {
-			$deadlines[] = array(
-				'days' => max( 0, (int) ( $rule['days'] ?? 0 ) ),
-				'time' => preg_match( '/^\d{1,2}:\d{2}$/', (string) ( $rule['time'] ?? '' ) ) ? $rule['time'] : '09:00',
-			);
-		}
-
-		return array_values( array_filter( $dates, function ( $date ) use ( $now, $deadlines ): bool {
+		return array_values( array_filter( $dates, function ( $date ) use ( $now, $applicable ): bool {
 			if ( ! is_string( $date ) || $date === '' ) {
 				return false;
 			}
-			foreach ( $deadlines as [ 'days' => $days, 'time' => $time ] ) {
-				try {
-					$cutoff = self::wp_datetime( $date . ' ' . $time );
-				} catch ( \Exception $e ) {
-					continue; // unparseable — this rule can't constrain the date.
-				}
-				$cutoff->modify( sprintf( '-%d days', $days ) );
-				if ( $now > $cutoff ) {
+			foreach ( $applicable as [ 'rule' => $rule ] ) {
+				$cutoff = self::cutoff_moment( $date, $rule );
+				if ( $cutoff !== null && $now > $cutoff ) {
 					return false; // this rule's deadline has passed.
 				}
 			}
 			return true;
 		} ) );
+	}
+
+	/**
+	 * The cutoff rules a basket has already missed for one delivery date, the
+	 * earliest deadline first.
+	 *
+	 * The date filter above keeps a missed date out of the picker, but an
+	 * addition has no picker: it takes the earlier order's date. Asked here
+	 * instead, so fresh produce cannot ride along on a delivery its own
+	 * deadline has closed (Gaardmester, order 94031: an addition with fruit
+	 * and vegetables at 16.21 for a delivery whose fresh-produce deadline was
+	 * 09.00 the same day, 16 December 2026).
+	 *
+	 * @param string $date        The delivery date, Y-m-d.
+	 * @param int[]  $product_ids The basket's product ids.
+	 * @return array<int,array{label:string,deadline:\DateTimeImmutable,product_ids:int[]}>
+	 */
+	public static function cutoffs_missed( string $date, array $product_ids ): array {
+		if ( $date === '' ) {
+			return array();
+		}
+
+		try {
+			$now = self::wp_datetime( 'now' );
+		} catch ( \Exception $e ) {
+			return array();
+		}
+
+		$missed = array();
+		foreach ( self::cutoff_rules_for( $product_ids, self::get_config() ) as [ 'rule' => $rule, 'product_ids' => $held ] ) {
+			$cutoff = self::cutoff_moment( $date, $rule );
+			if ( $cutoff === null || $now <= $cutoff ) {
+				continue;
+			}
+			$missed[] = array(
+				'label'       => trim( (string) ( $rule['label'] ?? '' ) ),
+				'deadline'    => \DateTimeImmutable::createFromMutable( $cutoff ),
+				'product_ids' => $held,
+			);
+		}
+
+		usort( $missed, static function ( array $a, array $b ): int {
+			return $a['deadline'] <=> $b['deadline'];
+		} );
+
+		return $missed;
+	}
+
+	/**
+	 * The enabled cutoff rules that hold back a product in this basket, each
+	 * with the basket's products it holds back.
+	 *
+	 * @param int[] $product_ids The basket's product ids.
+	 * @param array $config      Exceptions config.
+	 * @return array<int,array{rule:array,product_ids:int[]}>
+	 */
+	private static function cutoff_rules_for( array $product_ids, array $config ): array {
+		if ( empty( $config['cutoff_enabled'] ) || empty( $product_ids ) ) {
+			return array();
+		}
+
+		$applicable = array();
+		foreach ( (array) ( $config['cutoff_rules'] ?? array() ) as $i => $rule ) {
+			if ( empty( $rule['enabled'] ) || ( empty( $rule['categories'] ) && empty( $rule['tags'] ) ) ) {
+				continue;
+			}
+			$held = array();
+			foreach ( $product_ids as $pid ) {
+				$terms = self::product_terms( (int) $pid );
+				if ( self::rule_matches_terms( $rule, $terms['cats'], $terms['tags'] ) ) {
+					$held[] = (int) $pid;
+				}
+			}
+			if ( ! empty( $held ) ) {
+				$applicable[ $i ] = array( 'rule' => $rule, 'product_ids' => $held );
+			}
+		}
+
+		return $applicable;
+	}
+
+	/**
+	 * When a cutoff rule closes ordering for a delivery date: `days` before it
+	 * at the rule's `time`, in the site's timezone. Null when the date cannot
+	 * be read, so the rule does not constrain it.
+	 */
+	private static function cutoff_moment( string $date, array $rule ): ?\DateTime {
+		$days = max( 0, (int) ( $rule['days'] ?? 0 ) );
+		$time = preg_match( '/^\d{1,2}:\d{2}$/', (string) ( $rule['time'] ?? '' ) ) ? $rule['time'] : '09:00';
+
+		try {
+			$cutoff = self::wp_datetime( $date . ' ' . $time );
+		} catch ( \Exception $e ) {
+			return null;
+		}
+
+		return $cutoff->modify( sprintf( '-%d days', $days ) );
 	}
 
 	/**

@@ -2387,6 +2387,17 @@ msgid "Order %s is cancelled."
 msgstr "Ordre %s er annulleret."
 
 #, php-format
+msgid "%1$s for delivery on %2$s had to be ordered by %3$s."
+msgstr "%1$s til levering %2$s skulle være bestilt senest %3$s."
+
+#, php-format
+msgid "Remove them from the basket to add the rest to order %s, or choose another shipping method."
+msgstr "Fjern dem fra kurven for at lægge resten til ordre %s, eller vælg en anden fragtmetode."
+
+msgid "Some of the goods"
+msgstr "Nogle af varerne"
+
+#, php-format
 msgid "We cannot find the delivery for order %s."
 msgstr "Vi kan ikke finde leveringen til ordre %s."
 
