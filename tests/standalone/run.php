@@ -20,5 +20,6 @@ require_once __DIR__ . '/test-split-checkout.php';
 require_once __DIR__ . '/test-guide-covers-every-setting.php';
 require_once __DIR__ . '/test-subscription-renewal-date.php';
 require_once __DIR__ . '/test-client-headers.php';
+require_once __DIR__ . '/test-sbom.php';
 
 exit( oko_test_summary() );
